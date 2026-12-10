@@ -2217,7 +2217,17 @@ pub fn show_about(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                             theme.on_primary,
                         );
                         ui.add_space(12.0);
-                        bold_label(ui, "Busic 1.0", 24.0, theme.on_primary_container);
+                        bold_label(
+                            ui,
+                            concat!(
+                                "Busic ",
+                                env!("CARGO_PKG_VERSION_MAJOR"),
+                                ".",
+                                env!("CARGO_PKG_VERSION_MINOR"),
+                            ),
+                            24.0,
+                            theme.on_primary_container,
+                        );
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(state.t("由 Rust 驱动", "Powered by Rust"))
