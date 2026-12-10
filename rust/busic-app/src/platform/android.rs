@@ -359,6 +359,18 @@ impl PlatformBridge for AndroidPlatform {
         });
     }
 
+    fn notify_first_frame_presented(&self) {
+        let _ = self.with_activity(|env, act| {
+            env.call_method(
+                act,
+                jni_str!("onFirstFramePresented"),
+                jni_sig!("()V"),
+                &[],
+            )?;
+            Ok(())
+        });
+    }
+
     fn sync_media_notification(&self, state: &MediaNotificationState) {
         let _ = self.with_activity(|env, act| {
             let jtitle = env.new_string(&state.title)?;

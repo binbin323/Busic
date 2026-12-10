@@ -148,6 +148,8 @@ impl PlatformBridge for DesktopPlatform {
 
     fn set_light_status_bar(&self, _light_bg: bool) {}
 
+    fn notify_first_frame_presented(&self) {}
+
     fn sync_media_notification(&self, _state: &MediaNotificationState) {}
 
     fn stop_media_notification(&self) {}

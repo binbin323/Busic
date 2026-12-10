@@ -46,6 +46,8 @@ pub struct BusicApp {
     last_dark_mode: Option<bool>,
     last_now_playing: bool,
     last_frame_time: f64,
+    rendered_frames: u32,
+    first_frame_notified: bool,
 }
 
 impl BusicApp {
@@ -62,14 +64,25 @@ impl BusicApp {
             last_dark_mode: None,
             last_now_playing: false,
             last_frame_time: 0.0,
+            rendered_frames: 0,
+            first_frame_notified: false,
         }
     }
 }
 
 impl eframe::App for BusicApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.current_theme.surface.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let was_stopped = self.state.app_was_stopped;
         self.state.tick(&ctx);
+        if was_stopped && !self.state.app_was_stopped {
+            self.first_frame_notified = false;
+            self.rendered_frames = 0;
+        }
 
         let now_s = ctx.input(|i| i.time);
         let dt = ((now_s - self.last_frame_time) as f32).clamp(0.0, 0.05);
@@ -226,6 +239,17 @@ impl eframe::App for BusicApp {
                         self.state.platform.set_soft_keyboard(false);
                     }
                 }
+            }
+        }
+        // 9. Notify Android host to reveal the SurfaceView once at least one full GL frame
+        // has completed `paint_and_update_textures` + `swap_buffers` (prevents black launch flash).
+        self.rendered_frames = self.rendered_frames.saturating_add(1);
+        if !self.first_frame_notified {
+            if self.rendered_frames >= 2 {
+                self.first_frame_notified = true;
+                self.state.platform.notify_first_frame_presented();
+            } else {
+                ctx.request_repaint();
             }
         }
     }

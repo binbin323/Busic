@@ -45,6 +45,7 @@ pub fn show_splash(ui: &mut Ui, theme: &BusicTheme) {
         34.0,
         theme.on_surface,
     );
+    ui.ctx().request_repaint();
 }
 
 fn finish_onboarding(state: &mut BusicState) {

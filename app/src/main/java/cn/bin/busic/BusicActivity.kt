@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -19,8 +21,12 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.util.Size
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -58,12 +64,87 @@ class BusicActivity : GameActivity() {
     @Volatile
     private var lastImeVisible: Boolean = false
 
+    private var launchCurtainView: View? = null
+
+    @Volatile
+    private var firstFramePresented: Boolean = false
+
+    private val dismissCurtainFallback = Runnable { dismissLaunchCurtain() }
+
+    private fun resolveLaunchSurfaceColor(): Int {
+        val resId = if (isSystemDarkMode()) {
+            android.R.color.system_surface_dark
+        } else {
+            android.R.color.system_surface_light
+        }
+        return ContextCompat.getColor(this, resId)
+    }
+
+    override fun onCreateSurfaceView() {
+        super.onCreateSurfaceView()
+        installLaunchCurtain()
+    }
+
+    override fun onSetUpWindow() {
+        // Keep the window translucent from frame 0 so SurfaceView's punch-hole and our
+        // opaque launch curtain composite cleanly without a mid-startup RGB_565 reallocation.
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
+    private fun installLaunchCurtain() {
+        val container = findViewById<FrameLayout>(contentViewId) ?: return
+        val bgColor = resolveLaunchSurfaceColor()
+        window.setBackgroundDrawable(ColorDrawable(bgColor))
+        val curtain = View(this).apply {
+            setBackgroundColor(bgColor)
+            isClickable = false
+            isFocusable = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        container.addView(curtain)
+        launchCurtainView = curtain
+        curtain.postDelayed(dismissCurtainFallback, 2500L)
+    }
+
+    fun onFirstFramePresented() {
+        if (firstFramePresented) return
+        firstFramePresented = true
+        runOnUiThread {
+            val curtain = launchCurtainView ?: return@runOnUiThread
+            // Wait one vsync so SurfaceFlinger latches the swapped GL splash buffer before revealing it.
+            curtain.postOnAnimation { dismissLaunchCurtain() }
+        }
+    }
+
+    private fun dismissLaunchCurtain() {
+        val curtain = launchCurtainView ?: return
+        launchCurtainView = null
+        curtain.removeCallbacks(dismissCurtainFallback)
+        curtain.animate()
+            .alpha(0f)
+            .setDuration(120L)
+            .withEndAction {
+                (curtain.parent as? ViewGroup)?.removeView(curtain)
+            }
+            .start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.navigationBarColor = Color.TRANSPARENT
+        val lightSystemBars = !isSystemDarkMode()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightSystemBars
+            isAppearanceLightNavigationBars = lightSystemBars
+        }
         super.onCreate(savedInstanceState)
 
         val decor = window.decorView

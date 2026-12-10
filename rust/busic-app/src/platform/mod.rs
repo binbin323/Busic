@@ -174,6 +174,7 @@ pub trait PlatformBridge: Send + Sync {
     fn open_ime(&self, text: &str, is_search: bool);
     fn sync_ime_text(&self, text: &str);
     fn set_light_status_bar(&self, light_bg: bool);
+    fn notify_first_frame_presented(&self);
 
     fn sync_media_notification(&self, state: &MediaNotificationState);
     fn stop_media_notification(&self);
