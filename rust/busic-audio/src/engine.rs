@@ -10,7 +10,7 @@ use busic_core::online::qqmusic;
 use rand::RngExt;
 
 use crate::breeze::{BreezeStemProcessor, ModelBytesLoader};
-use crate::decoder::{AudioInput, BusicDecoder, DecodeStep, LinearResampler};
+use crate::decoder::{AudioInput, BusicDecoder, DecodeStep, LinearResampler, UrlRefresher};
 use crate::output::AudioOutput;
 
 /// Platform hook for opening Android `content://` URIs as seekable files.
@@ -710,23 +710,41 @@ impl AudioWorker {
             let url = resolved
                 .url
                 .ok_or_else(|| "无法获取网易云音频播放地址（可能受版权或 VIP 限制）".to_string())?;
+            let preferred_q = self.preferred_quality;
+            let url_refresher: UrlRefresher = Arc::new(move || {
+                let client = NeteaseClient::global();
+                client.invalidate_song_url_cache(song_id);
+                client
+                    .resolve_song_url(song_id, Some(preferred_q))
+                    .url
+                    .ok_or_else(|| "无法刷新音频播放地址".to_string())
+            });
             return Ok(AudioInput::HttpUrl {
                 url,
                 ext_hint: Some(resolved.audio_type).filter(|s| !s.is_empty()),
+                url_refresher: Some(url_refresher),
             });
         }
         if uri.starts_with("qqmusic://song/") || track.source == TrackSource::QqMusic {
             let url = qqmusic::resolve_song_url(uri, self.qq_session.as_ref())?
                 .ok_or_else(|| "无法获取 QQ 音乐播放地址（可能受版权或登录态限制）".to_string())?;
+            let qq_uri = uri.to_string();
+            let qq_sess = self.qq_session.clone();
+            let url_refresher: UrlRefresher = Arc::new(move || {
+                qqmusic::resolve_song_url(&qq_uri, qq_sess.as_ref())?
+                    .ok_or_else(|| "无法刷新音频播放地址".to_string())
+            });
             return Ok(AudioInput::HttpUrl {
                 url,
                 ext_hint: None,
+                url_refresher: Some(url_refresher),
             });
         }
         if uri.starts_with("http://") || uri.starts_with("https://") {
             return Ok(AudioInput::HttpUrl {
                 url: uri.to_string(),
                 ext_hint: None,
+                url_refresher: None,
             });
         }
         if uri.starts_with("content://") {

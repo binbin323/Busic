@@ -742,6 +742,15 @@ impl NeteaseClient {
         Ok(tracks)
     }
 
+    pub fn invalidate_song_url_cache(&self, song_id: i64) {
+        let prefix = format!("{song_id}_");
+        self.state
+            .lock()
+            .unwrap()
+            .stream_url_cache
+            .retain(|k, _| !k.starts_with(&prefix));
+    }
+
     pub fn resolve_song_url(&self, song_id: i64, quality: Option<NeteaseQuality>) -> NeteaseSongUrlResult {
         let q = quality.unwrap_or_else(|| self.preferred_quality());
         let cache_key = format!("{song_id}_{}", q.api_level());

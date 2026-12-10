@@ -43,6 +43,32 @@ pub fn long_poll_agent() -> &'static Agent {
     AGENT.get_or_init(|| build_http_agent(38, false))
 }
 
+/// Long-lived HTTP agent dedicated to audio streaming: no global or total-body wall-clock
+/// deadline (so multi-minute tracks never time out mid-stream), while still bounding connect,
+/// response headers, and individual stalled socket reads so the streamer can auto-reconnect.
+pub fn stream_agent() -> &'static Agent {
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ensure_rustls_provider();
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .root_certs(RootCerts::WebPki)
+            .build();
+        Agent::config_builder()
+            .tls_config(tls)
+            .http_status_as_error(false)
+            .timeout_global(None)
+            .timeout_recv_body(None)
+            .timeout_resolve(Some(Duration::from_secs(10)))
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_send_request(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(15)))
+            .timeout_per_read(Some(Duration::from_secs(20)))
+            .build()
+            .into()
+    })
+}
+
 pub fn extract_set_cookies<T>(resp: &ureq::http::Response<T>) -> Vec<String> {
     resp.headers()
         .get_all("set-cookie")
