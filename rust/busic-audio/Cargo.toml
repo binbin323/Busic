@@ -1,0 +1,18 @@
+[package]
+name = "busic-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+busic-core = { path = "../busic-core" }
+log = "0.4"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-30"] }
+rand = "0.10"
+symphonia = { version = "0.6", default-features = false, features = ["all", "opt-simd"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", features = ["audio", "api-level-30"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cpal = "0.18"

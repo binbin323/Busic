@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
 }
 
 val keystoreProps = Properties().apply {
@@ -16,6 +15,8 @@ fun resolveSigningProp(propName: String): String? {
     return (project.findProperty(propName) as? String)?.takeIf { it.isNotBlank() }
         ?: keystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
 }
+
+val includeX86_64 = project.findProperty("includeX86_64") == "true"
 
 android {
     namespace = "cn.bin.busic"
@@ -32,10 +33,8 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
         ndk {
-            abiFilters += if (project.findProperty("includeX86_64") == "true") {
+            abiFilters += if (includeX86_64) {
                 listOf("arm64-v8a", "x86_64")
             } else {
                 listOf("arm64-v8a")
@@ -76,40 +75,53 @@ android {
             )
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
     buildFeatures {
-        compose = true
+        // Required by android-activity (game-activity): do NOT enable prefab C++ glue.
+        prefab = false
+    }
+}
+
+val skipRustBuild = project.findProperty("skipRustBuild") == "true"
+
+val buildRustDebug by tasks.registering(Exec::class) {
+    onlyIf { !skipRustBuild }
+    workingDir = rootProject.projectDir
+    val args = mutableListOf("cargo", "ndk", "-t", "arm64-v8a")
+    if (includeX86_64) {
+        args.addAll(listOf("-t", "x86_64"))
+    }
+    args.addAll(listOf("-P", "34", "-o", "app/src/main/jniLibs", "build", "--lib", "-p", "busic-app"))
+    commandLine(args)
+}
+
+val buildRustRelease by tasks.registering(Exec::class) {
+    onlyIf { !skipRustBuild }
+    workingDir = rootProject.projectDir
+    val args = mutableListOf("cargo", "ndk", "-t", "arm64-v8a")
+    if (includeX86_64) {
+        args.addAll(listOf("-t", "x86_64"))
+    }
+    args.addAll(listOf("-P", "34", "-o", "app/src/main/jniLibs", "build", "--release", "--lib", "-p", "busic-app"))
+    commandLine(args)
+}
+
+tasks.configureEach {
+    if (name == "mergeDebugJniLibFolders") {
+        dependsOn(buildRustDebug)
+    } else if (name == "mergeReleaseJniLibFolders") {
+        dependsOn(buildRustRelease)
     }
 }
 
 dependencies {
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.icons.symbol)
-    implementation(libs.miuix.preference)
-    implementation(libs.miuix.blur)
-    implementation(libs.miuix.material)
-    implementation(libs.miuix.glass)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.session)
-    implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.core)
+    implementation(libs.androidx.games.activity)
     implementation(libs.onnx.runtime.android)
-    testImplementation(libs.junit)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.junit)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 }

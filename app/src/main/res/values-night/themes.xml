@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Busic" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0D1017</item>
-        <item name="android:windowSplashScreenBackground">#FF0D1017</item>
+    <style name="Theme.Busic" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#FF121318</item>
+        <item name="android:windowSplashScreenBackground">#FF121318</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
     </style>
 </resources>

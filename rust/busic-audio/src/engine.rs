@@ -1,0 +1,878 @@
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use busic_core::model::{AudioTrack, NeteaseQuality, PlayMode, QqMusicSession, TrackSource};
+use busic_core::online::netease::NeteaseClient;
+use busic_core::online::qqmusic;
+use rand::RngExt;
+
+use crate::breeze::{BreezeStemProcessor, ModelBytesLoader};
+use crate::decoder::{AudioInput, BusicDecoder, DecodeStep, LinearResampler};
+use crate::output::AudioOutput;
+
+/// Platform hook for opening Android `content://` URIs as seekable files.
+pub type ContentOpener = Arc<dyn Fn(&str) -> Result<File, String> + Send + Sync>;
+
+#[derive(Debug, Clone, Default)]
+pub struct PlaybackSnapshot {
+    pub queue: Vec<AudioTrack>,
+    pub current_index: Option<usize>,
+    pub current_track: Option<AudioTrack>,
+    pub is_playing: bool,
+    pub is_buffering: bool,
+    pub play_mode: PlayMode,
+    pub position_ms: i64,
+    pub duration_ms: i64,
+    pub format_badge: String,
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum EngineEvent {
+    TrackChanged {
+        track: AudioTrack,
+        auto_transition: bool,
+    },
+    PlaybackStateChanged {
+        is_playing: bool,
+        is_buffering: bool,
+    },
+    Error(String),
+}
+
+enum EngineCommand {
+    PlayTrack {
+        track: AudioTrack,
+        queue: Vec<AudioTrack>,
+        start_pos_ms: i64,
+        auto_play: bool,
+    },
+    RestoreQueue {
+        queue: Vec<AudioTrack>,
+        index: usize,
+        position_ms: i64,
+    },
+    SetQueue {
+        queue: Vec<AudioTrack>,
+        current_index: Option<usize>,
+    },
+    Play,
+    Pause,
+    TogglePlayPause,
+    SkipNext,
+    SkipPrevious,
+    SeekTo(i64),
+    SetPlayMode(PlayMode),
+    SetPreferredQuality(NeteaseQuality),
+    SetQqSession(Option<QqMusicSession>),
+    PlayNextInQueue(AudioTrack),
+    JumpToQueueIndex(usize),
+    RemoveFromQueue(usize),
+    Stop,
+}
+
+pub struct BusicAudioEngine {
+    tx: Sender<EngineCommand>,
+    snapshot: Arc<RwLock<PlaybackSnapshot>>,
+    events: Arc<std::sync::Mutex<Receiver<EngineEvent>>>,
+}
+
+impl BusicAudioEngine {
+    pub fn start(
+        content_opener: Option<ContentOpener>,
+        breeze_loader: Option<ModelBytesLoader>,
+        initial_quality: NeteaseQuality,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        let snapshot = Arc::new(RwLock::new(PlaybackSnapshot::default()));
+        let worker_snap = Arc::clone(&snapshot);
+
+        std::thread::Builder::new()
+            .name("busic-audio-engine".to_string())
+            .spawn(move || {
+                let mut worker = AudioWorker::new(
+                    cmd_rx,
+                    evt_tx,
+                    worker_snap,
+                    content_opener,
+                    breeze_loader,
+                    initial_quality,
+                );
+                worker.run();
+            })
+            .expect("Failed to spawn busic-audio-engine thread");
+
+        Self {
+            tx: cmd_tx,
+            snapshot,
+            events: Arc::new(std::sync::Mutex::new(evt_rx)),
+        }
+    }
+
+    pub fn snapshot(&self) -> PlaybackSnapshot {
+        self.snapshot
+            .read()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn drain_events(&self) -> Vec<EngineEvent> {
+        let mut out = Vec::new();
+        if let Ok(rx) = self.events.lock() {
+            while let Ok(evt) = rx.try_recv() {
+                out.push(evt);
+            }
+        }
+        out
+    }
+
+    pub fn play_track(&self, track: AudioTrack, queue: Vec<AudioTrack>) {
+        let _ = self.tx.send(EngineCommand::PlayTrack {
+            track,
+            queue,
+            start_pos_ms: 0,
+            auto_play: true,
+        });
+    }
+
+    pub fn restore_queue(&self, queue: Vec<AudioTrack>, index: usize, position_ms: i64) {
+        let _ = self.tx.send(EngineCommand::RestoreQueue {
+            queue,
+            index,
+            position_ms,
+        });
+    }
+
+    pub fn set_queue(&self, queue: Vec<AudioTrack>, current_index: Option<usize>) {
+        let _ = self.tx.send(EngineCommand::SetQueue {
+            queue,
+            current_index,
+        });
+    }
+
+    pub fn play(&self) {
+        let _ = self.tx.send(EngineCommand::Play);
+    }
+
+    pub fn pause(&self) {
+        let _ = self.tx.send(EngineCommand::Pause);
+    }
+
+    pub fn toggle_play_pause(&self) {
+        let _ = self.tx.send(EngineCommand::TogglePlayPause);
+    }
+
+    pub fn skip_next(&self) {
+        let _ = self.tx.send(EngineCommand::SkipNext);
+    }
+
+    pub fn skip_previous(&self) {
+        let _ = self.tx.send(EngineCommand::SkipPrevious);
+    }
+
+    pub fn seek_to(&self, position_ms: i64) {
+        let _ = self.tx.send(EngineCommand::SeekTo(position_ms));
+    }
+
+    pub fn set_play_mode(&self, mode: PlayMode) {
+        let _ = self.tx.send(EngineCommand::SetPlayMode(mode));
+    }
+
+    pub fn set_preferred_quality(&self, quality: NeteaseQuality) {
+        let _ = self.tx.send(EngineCommand::SetPreferredQuality(quality));
+    }
+
+    pub fn set_qq_session(&self, session: Option<QqMusicSession>) {
+        let _ = self.tx.send(EngineCommand::SetQqSession(session));
+    }
+
+    pub fn play_next_in_queue(&self, track: AudioTrack) {
+        let _ = self.tx.send(EngineCommand::PlayNextInQueue(track));
+    }
+
+    pub fn jump_to_queue_index(&self, index: usize) {
+        let _ = self.tx.send(EngineCommand::JumpToQueueIndex(index));
+    }
+
+    pub fn remove_from_queue(&self, index: usize) {
+        let _ = self.tx.send(EngineCommand::RemoveFromQueue(index));
+    }
+
+    pub fn stop(&self) {
+        let _ = self.tx.send(EngineCommand::Stop);
+    }
+}
+
+struct AudioWorker {
+    rx: Receiver<EngineCommand>,
+    evt_tx: Sender<EngineEvent>,
+    snapshot: Arc<RwLock<PlaybackSnapshot>>,
+    content_opener: Option<ContentOpener>,
+    preferred_quality: NeteaseQuality,
+    qq_session: Option<QqMusicSession>,
+    output: Option<AudioOutput>,
+    output_rate: u32,
+    decoder: Option<BusicDecoder>,
+    stem_processor: BreezeStemProcessor,
+    resampler: LinearResampler,
+
+    queue: Vec<AudioTrack>,
+    current_index: Option<usize>,
+    play_mode: PlayMode,
+    is_playing: bool,
+    is_buffering: bool,
+    eof_reached: bool,
+    position_base_ms: i64,
+    duration_ms: i64,
+    format_badge: String,
+    error_message: Option<String>,
+    pending_restore_pos_ms: Option<i64>,
+
+    decoded_buf: Vec<f32>,
+    stem_buf: Vec<f32>,
+    resampled_buf: Vec<f32>,
+    pending_out: Vec<f32>,
+    pending_offset: usize,
+    last_snap_update: Instant,
+}
+
+impl AudioWorker {
+    fn new(
+        rx: Receiver<EngineCommand>,
+        evt_tx: Sender<EngineEvent>,
+        snapshot: Arc<RwLock<PlaybackSnapshot>>,
+        content_opener: Option<ContentOpener>,
+        breeze_loader: Option<ModelBytesLoader>,
+        initial_quality: NeteaseQuality,
+    ) -> Self {
+        Self {
+            rx,
+            evt_tx,
+            snapshot,
+            content_opener,
+            preferred_quality: initial_quality,
+            qq_session: None,
+            output: None,
+            output_rate: 48_000,
+            decoder: None,
+            stem_processor: BreezeStemProcessor::new(breeze_loader),
+            resampler: LinearResampler::new(44_100, 48_000),
+            queue: Vec::new(),
+            current_index: None,
+            play_mode: PlayMode::Order,
+            is_playing: false,
+            is_buffering: false,
+            eof_reached: false,
+            position_base_ms: 0,
+            duration_ms: 0,
+            format_badge: String::new(),
+            error_message: None,
+            pending_restore_pos_ms: None,
+            decoded_buf: Vec::with_capacity(8192),
+            stem_buf: Vec::with_capacity(16384),
+            resampled_buf: Vec::with_capacity(16384),
+            pending_out: Vec::new(),
+            pending_offset: 0,
+            last_snap_update: Instant::now(),
+        }
+    }
+
+    fn run(&mut self) {
+        loop {
+            // Drain all pending commands first so UI interactions stay super responsive.
+            let mut got_cmd = false;
+            while let Ok(cmd) = self.rx.try_recv() {
+                got_cmd = true;
+                self.handle_command(cmd);
+            }
+
+            if self.is_playing && self.decoder.is_some() {
+                self.pump_audio();
+                if self.last_snap_update.elapsed() >= Duration::from_millis(40) {
+                    self.publish_snapshot();
+                }
+                if !got_cmd {
+                    std::thread::sleep(Duration::from_millis(6));
+                }
+            } else {
+                // Sleep cleanly waiting for the next command.
+                match self.rx.recv_timeout(Duration::from_millis(80)) {
+                    Ok(cmd) => self.handle_command(cmd),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        }
+    }
+
+    fn ensure_output(&mut self, preferred_rate: u32) -> Result<(), String> {
+        if self.output.is_none() {
+            let out = AudioOutput::open(preferred_rate)?;
+            self.output_rate = out.sample_rate();
+            self.output = Some(out);
+        }
+        Ok(())
+    }
+
+    fn current_position_ms(&self) -> i64 {
+        let played_frames = self
+            .output
+            .as_ref()
+            .map(|o| o.ring().frames_consumed())
+            .unwrap_or(0);
+        let elapsed_ms = (played_frames as i64 * 1000) / self.output_rate.max(1) as i64;
+        let pos = self.position_base_ms + elapsed_ms;
+        if self.duration_ms > 0 {
+            pos.min(self.duration_ms)
+        } else {
+            pos.max(0)
+        }
+    }
+
+    fn publish_snapshot(&mut self) {
+        self.last_snap_update = Instant::now();
+        let current_track = self
+            .current_index
+            .and_then(|idx| self.queue.get(idx))
+            .cloned();
+        let pos = self.current_position_ms();
+        if let Ok(mut snap) = self.snapshot.write() {
+            snap.queue = self.queue.clone();
+            snap.current_index = self.current_index;
+            snap.current_track = current_track;
+            snap.is_playing = self.is_playing;
+            snap.is_buffering = self.is_buffering;
+            snap.play_mode = self.play_mode;
+            snap.position_ms = pos;
+            snap.duration_ms = self.duration_ms;
+            snap.format_badge = self.format_badge.clone();
+            snap.error_message = self.error_message.clone();
+        }
+    }
+
+    fn handle_command(&mut self, cmd: EngineCommand) {
+        match cmd {
+            EngineCommand::PlayTrack {
+                track,
+                queue,
+                start_pos_ms,
+                auto_play,
+            } => {
+                let effective_queue = if queue.is_empty() {
+                    vec![track.clone()]
+                } else {
+                    queue
+                };
+                let idx = effective_queue
+                    .iter()
+                    .position(|t| t.id == track.id)
+                    .unwrap_or(0);
+                self.queue = effective_queue;
+                self.current_index = Some(idx);
+                self.open_current_track(start_pos_ms, auto_play, false);
+            }
+            EngineCommand::RestoreQueue {
+                queue,
+                index,
+                position_ms,
+            } => {
+                self.queue = queue;
+                if self.queue.is_empty() {
+                    self.current_index = None;
+                    self.duration_ms = 0;
+                    self.position_base_ms = 0;
+                    self.pending_restore_pos_ms = None;
+                } else {
+                    let safe_idx = index.min(self.queue.len() - 1);
+                    self.current_index = Some(safe_idx);
+                    self.duration_ms = self.queue[safe_idx].duration_ms;
+                    self.position_base_ms = position_ms.max(0);
+                    self.pending_restore_pos_ms = Some(position_ms.max(0));
+                    self.format_badge = guess_badge_from_track(&self.queue[safe_idx]);
+                }
+                self.is_playing = false;
+                self.is_buffering = false;
+                self.decoder = None;
+                if let Some(out) = &self.output {
+                    out.ring().set_playing(false);
+                    out.ring().clear();
+                    out.ring().reset_consumed(0);
+                }
+                self.publish_snapshot();
+            }
+            EngineCommand::SetQueue {
+                queue,
+                current_index,
+            } => {
+                self.queue = queue;
+                self.current_index = current_index.filter(|&i| i < self.queue.len());
+                self.publish_snapshot();
+            }
+            EngineCommand::Play => {
+                if self.decoder.is_none() && self.current_index.is_some() {
+                    let pos = self.pending_restore_pos_ms.take().unwrap_or(self.position_base_ms);
+                    self.open_current_track(pos, true, false);
+                } else if self.decoder.is_some() {
+                    self.is_playing = true;
+                    if let Some(out) = &self.output {
+                        out.ensure_started();
+                        out.ring().set_playing(true);
+                    }
+                    let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+                        is_playing: true,
+                        is_buffering: false,
+                    });
+                    self.publish_snapshot();
+                }
+            }
+            EngineCommand::Pause => {
+                self.is_playing = false;
+                if let Some(out) = &self.output {
+                    out.ring().set_playing(false);
+                }
+                let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+                    is_playing: false,
+                    is_buffering: false,
+                });
+                self.publish_snapshot();
+            }
+            EngineCommand::TogglePlayPause => {
+                if self.is_playing {
+                    self.handle_command(EngineCommand::Pause);
+                } else {
+                    self.handle_command(EngineCommand::Play);
+                }
+            }
+            EngineCommand::SkipNext => {
+                self.advance_track(false);
+            }
+            EngineCommand::SkipPrevious => {
+                if self.current_position_ms() > 3000 && self.decoder.is_some() {
+                    self.handle_command(EngineCommand::SeekTo(0));
+                    return;
+                }
+                if self.queue.is_empty() {
+                    return;
+                }
+                let cur = self.current_index.unwrap_or(0);
+                let prev = if cur == 0 {
+                    self.queue.len() - 1
+                } else {
+                    cur - 1
+                };
+                self.current_index = Some(prev);
+                self.open_current_track(0, true, false);
+            }
+            EngineCommand::SeekTo(ms) => {
+                let clamped = ms.max(0);
+                if let Some(dec) = &mut self.decoder {
+                    match dec.seek_ms(clamped) {
+                        Ok(actual) => {
+                            self.position_base_ms = actual;
+                            self.eof_reached = false;
+                            self.pending_out.clear();
+                            self.pending_offset = 0;
+                            self.stem_processor.flush();
+                            self.resampler.reset();
+                            if let Some(out) = &self.output {
+                                out.ring().clear();
+                                out.ring().reset_consumed(0);
+                            }
+                        }
+                        Err(err) => {
+                            log::warn!("Seek failed: {err}");
+                        }
+                    }
+                } else {
+                    self.position_base_ms = clamped;
+                    self.pending_restore_pos_ms = Some(clamped);
+                }
+                self.publish_snapshot();
+            }
+            EngineCommand::SetPlayMode(mode) => {
+                self.play_mode = mode;
+                self.publish_snapshot();
+            }
+            EngineCommand::SetPreferredQuality(q) => {
+                self.preferred_quality = q;
+            }
+            EngineCommand::SetQqSession(session) => {
+                self.qq_session = session;
+            }
+            EngineCommand::PlayNextInQueue(track) => {
+                if self.queue.is_empty() {
+                    self.queue.push(track);
+                    self.current_index = Some(0);
+                    self.open_current_track(0, true, false);
+                    return;
+                }
+                let cur = self.current_index.unwrap_or(0);
+                if let Some(existing) = self.queue.iter().position(|t| t.id == track.id) {
+                    if existing == cur {
+                        return;
+                    }
+                    let item = self.queue.remove(existing);
+                    let adjusted_cur = if existing < cur { cur - 1 } else { cur };
+                    let insert_at = (adjusted_cur + 1).min(self.queue.len());
+                    self.queue.insert(insert_at, item);
+                    self.current_index = Some(adjusted_cur);
+                } else {
+                    let insert_at = (cur + 1).min(self.queue.len());
+                    self.queue.insert(insert_at, track);
+                }
+                self.publish_snapshot();
+            }
+            EngineCommand::JumpToQueueIndex(idx) => {
+                if idx < self.queue.len() {
+                    self.current_index = Some(idx);
+                    self.open_current_track(0, true, false);
+                }
+            }
+            EngineCommand::RemoveFromQueue(idx) => {
+                if idx >= self.queue.len() {
+                    return;
+                }
+                self.queue.remove(idx);
+                match self.current_index {
+                    Some(cur) if cur == idx => {
+                        if self.queue.is_empty() {
+                            self.handle_command(EngineCommand::Stop);
+                            return;
+                        }
+                        let next_idx = idx.min(self.queue.len() - 1);
+                        self.current_index = Some(next_idx);
+                        self.open_current_track(0, self.is_playing, false);
+                    }
+                    Some(cur) if idx < cur => {
+                        self.current_index = Some(cur - 1);
+                        self.publish_snapshot();
+                    }
+                    _ => self.publish_snapshot(),
+                }
+            }
+            EngineCommand::Stop => {
+                self.is_playing = false;
+                self.is_buffering = false;
+                self.decoder = None;
+                self.current_index = None;
+                self.queue.clear();
+                self.position_base_ms = 0;
+                self.duration_ms = 0;
+                self.pending_out.clear();
+                self.pending_offset = 0;
+                self.stem_processor.reset();
+                if let Some(out) = &self.output {
+                    out.ring().set_playing(false);
+                    out.ring().clear();
+                    out.ring().reset_consumed(0);
+                }
+                self.publish_snapshot();
+            }
+        }
+    }
+
+    fn advance_track(&mut self, auto_transition: bool) {
+        if self.queue.is_empty() {
+            self.is_playing = false;
+            if let Some(out) = &self.output {
+                out.ring().set_playing(false);
+            }
+            self.publish_snapshot();
+            return;
+        }
+        let cur = self.current_index.unwrap_or(0);
+        let next_idx = if auto_transition && self.play_mode == PlayMode::Single {
+            cur
+        } else if self.play_mode == PlayMode::Shuffle && self.queue.len() > 1 {
+            let mut rng = rand::rng();
+            let mut pick = rng.random_range(0..self.queue.len());
+            if pick == cur {
+                pick = (pick + 1) % self.queue.len();
+            }
+            pick
+        } else {
+            (cur + 1) % self.queue.len()
+        };
+        self.current_index = Some(next_idx);
+        self.open_current_track(0, true, auto_transition);
+    }
+
+    fn open_current_track(&mut self, start_pos_ms: i64, auto_play: bool, auto_transition: bool) {
+        let Some(idx) = self.current_index else {
+            return;
+        };
+        let Some(track) = self.queue.get(idx).cloned() else {
+            return;
+        };
+
+        self.is_buffering = true;
+        self.is_playing = false;
+        self.eof_reached = false;
+        self.error_message = None;
+        self.pending_out.clear();
+        self.pending_offset = 0;
+        self.pending_restore_pos_ms = None;
+        self.decoder = None;
+        self.position_base_ms = start_pos_ms.max(0);
+        self.duration_ms = track.duration_ms;
+        self.format_badge = guess_badge_from_track(&track);
+        if let Some(out) = &self.output {
+            out.ring().set_playing(false);
+            out.ring().clear();
+            out.ring().reset_consumed(0);
+        }
+        self.publish_snapshot();
+        let _ = self.evt_tx.send(EngineEvent::TrackChanged {
+            track: track.clone(),
+            auto_transition,
+        });
+        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+            is_playing: false,
+            is_buffering: true,
+        });
+
+        let input = match self.resolve_audio_input(&track) {
+            Ok(inp) => inp,
+            Err(err) => {
+                self.report_error(err);
+                return;
+            }
+        };
+
+        let mut decoder = match BusicDecoder::open(input) {
+            Ok(dec) => dec,
+            Err(err) => {
+                self.report_error(err);
+                return;
+            }
+        };
+
+        if let Err(err) = self.ensure_output(decoder.info.sample_rate) {
+            self.report_error(err);
+            return;
+        }
+
+        if start_pos_ms > 0 {
+            if let Ok(actual) = decoder.seek_ms(start_pos_ms) {
+                self.position_base_ms = actual;
+            }
+        }
+        if decoder.info.duration_ms > 0 {
+            self.duration_ms = decoder.info.duration_ms;
+        }
+        if !decoder.info.format_badge.is_empty() {
+            self.format_badge = decoder.info.format_badge.clone();
+        }
+        self.stem_processor.configure(decoder.info.sample_rate);
+        self.resampler
+            .reconfigure(decoder.info.sample_rate, self.output_rate);
+
+        self.decoder = Some(decoder);
+        self.is_buffering = false;
+        self.is_playing = auto_play;
+
+        if let Some(out) = &self.output {
+            out.ring().reset_consumed(0);
+            if auto_play {
+                out.ensure_started();
+                out.ring().set_playing(true);
+            }
+        }
+        // Pre-fill ring buffer slightly so playback starts glitch-free.
+        if auto_play {
+            self.pump_audio();
+        }
+
+        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+            is_playing: self.is_playing,
+            is_buffering: false,
+        });
+        self.publish_snapshot();
+    }
+
+    fn resolve_audio_input(&self, track: &AudioTrack) -> Result<AudioInput, String> {
+        let uri = track.uri.trim();
+        if uri.starts_with("netease://song/") || track.source == TrackSource::Netease {
+            let song_id = track
+                .netease_song_id
+                .or_else(|| {
+                    uri.strip_prefix("netease://song/")
+                        .and_then(|s| s.split(['?', '#']).next())
+                        .and_then(|s| s.parse::<i64>().ok())
+                })
+                .ok_or_else(|| "Invalid NetEase song ID".to_string())?;
+            let resolved = NeteaseClient::global()
+                .resolve_song_url(song_id, Some(self.preferred_quality));
+            let url = resolved
+                .url
+                .ok_or_else(|| "无法获取网易云音频播放地址（可能受版权或 VIP 限制）".to_string())?;
+            return Ok(AudioInput::HttpUrl {
+                url,
+                ext_hint: Some(resolved.audio_type).filter(|s| !s.is_empty()),
+            });
+        }
+        if uri.starts_with("qqmusic://song/") || track.source == TrackSource::QqMusic {
+            let url = qqmusic::resolve_song_url(uri, self.qq_session.as_ref())?
+                .ok_or_else(|| "无法获取 QQ 音乐播放地址（可能受版权或登录态限制）".to_string())?;
+            return Ok(AudioInput::HttpUrl {
+                url,
+                ext_hint: None,
+            });
+        }
+        if uri.starts_with("http://") || uri.starts_with("https://") {
+            return Ok(AudioInput::HttpUrl {
+                url: uri.to_string(),
+                ext_hint: None,
+            });
+        }
+        if uri.starts_with("content://") {
+            if let Some(opener) = &self.content_opener {
+                let file = opener(uri)?;
+                let ext = track
+                    .file_path
+                    .as_deref()
+                    .and_then(|p| PathBuf::from(p).extension().map(|e| e.to_string_lossy().to_string()));
+                return Ok(AudioInput::OpenFile {
+                    file,
+                    ext_hint: ext,
+                });
+            }
+            if let Some(path) = &track.file_path {
+                return Ok(AudioInput::FilePath(PathBuf::from(path)));
+            }
+            return Err("Android ContentResolver bridge unavailable".to_string());
+        }
+        let path_str = uri.strip_prefix("file://").unwrap_or(uri);
+        if PathBuf::from(path_str).exists() {
+            return Ok(AudioInput::FilePath(PathBuf::from(path_str)));
+        }
+        if let Some(path) = &track.file_path {
+            return Ok(AudioInput::FilePath(PathBuf::from(path)));
+        }
+        Err(format!("Audio source not found: {uri}"))
+    }
+
+    fn report_error(&mut self, err: String) {
+        log::warn!("Playback error: {err}");
+        self.is_buffering = false;
+        self.is_playing = false;
+        self.error_message = Some(err.clone());
+        let _ = self.evt_tx.send(EngineEvent::Error(err));
+        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+            is_playing: false,
+            is_buffering: false,
+        });
+        self.publish_snapshot();
+    }
+
+    fn pump_audio(&mut self) {
+        let Some(out) = &self.output else {
+            return;
+        };
+        let ring = Arc::clone(out.ring());
+
+        // First push any leftover samples from the previous decoded chunk.
+        if self.pending_offset < self.pending_out.len() {
+            let written = ring.push_stereo(&self.pending_out[self.pending_offset..]);
+            self.pending_offset += written;
+            if self.pending_offset < self.pending_out.len() {
+                return;
+            }
+            self.pending_out.clear();
+            self.pending_offset = 0;
+        }
+
+        // Keep ring buffer comfortably filled (~250 ms target).
+        let target_frames = (self.output_rate as usize / 4).max(4096);
+        while ring.buffered_frames() < target_frames {
+            if self.eof_reached {
+                if ring.buffered_frames() == 0 {
+                    self.advance_track(true);
+                }
+                break;
+            }
+
+            let Some(dec) = self.decoder.as_mut() else {
+                break;
+            };
+            self.decoded_buf.clear();
+            match dec.decode_next_stereo(&mut self.decoded_buf) {
+                Ok(DecodeStep::Frames { .. }) => {
+                    let sr = dec.info.sample_rate;
+                    self.resampler.reconfigure(sr, self.output_rate);
+
+                    self.stem_buf.clear();
+                    self.stem_processor
+                        .process_stereo(&self.decoded_buf, &mut self.stem_buf);
+
+                    if self.stem_buf.is_empty() {
+                        continue;
+                    }
+                    self.resampled_buf.clear();
+                    self.resampler
+                        .process(&self.stem_buf, &mut self.resampled_buf);
+
+                    let written = ring.push_stereo(&self.resampled_buf);
+                    if written < self.resampled_buf.len() {
+                        self.pending_out.clear();
+                        self.pending_out
+                            .extend_from_slice(&self.resampled_buf[written..]);
+                        self.pending_offset = 0;
+                        break;
+                    }
+                }
+                Ok(DecodeStep::Eof) => {
+                    self.eof_reached = true;
+                    self.stem_buf.clear();
+                    self.stem_processor.drain(&mut self.stem_buf);
+                    if !self.stem_buf.is_empty() {
+                        self.resampled_buf.clear();
+                        self.resampler
+                            .process(&self.stem_buf, &mut self.resampled_buf);
+                        let written = ring.push_stereo(&self.resampled_buf);
+                        if written < self.resampled_buf.len() {
+                            self.pending_out.clear();
+                            self.pending_out
+                                .extend_from_slice(&self.resampled_buf[written..]);
+                            self.pending_offset = 0;
+                        }
+                    }
+                    if ring.buffered_frames() == 0 && self.pending_out.is_empty() {
+                        self.advance_track(true);
+                    }
+                    break;
+                }
+                Err(err) => {
+                    self.report_error(err);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn guess_badge_from_track(track: &AudioTrack) -> String {
+    let candidate = track.file_path.as_deref().unwrap_or(&track.uri);
+    let lower = candidate.to_ascii_lowercase();
+    if lower.ends_with(".flac") {
+        "FLAC".to_string()
+    } else if lower.ends_with(".mp3") {
+        "MP3".to_string()
+    } else if lower.ends_with(".m4a") || lower.ends_with(".mp4") {
+        "M4A".to_string()
+    } else if lower.ends_with(".wav") {
+        "WAV".to_string()
+    } else if lower.ends_with(".ogg") {
+        "OGG".to_string()
+    } else if lower.ends_with(".aac") {
+        "AAC".to_string()
+    } else if track.source == TrackSource::Netease || track.source == TrackSource::QqMusic {
+        "HQ".to_string()
+    } else {
+        "AUDIO".to_string()
+    }
+}

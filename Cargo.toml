@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust/busic-core",
+    "rust/busic-audio",
+    "rust/busic-app",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+authors = ["binbin323"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
