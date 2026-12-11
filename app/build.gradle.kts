@@ -87,6 +87,28 @@ android {
     }
 }
 
+base {
+    archivesName.set("Busic_v${android.defaultConfig.versionName}")
+}
+
+androidComponents {
+    onVariants { variant ->
+        val buildType = variant.buildType
+        val isRelease = buildType == "release"
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(
+                output.versionName.map { ver ->
+                    if (isRelease) {
+                        "Busic_v$ver.apk"
+                    } else {
+                        "Busic_v${ver}-${buildType}.apk"
+                    }
+                }
+            )
+        }
+    }
+}
+
 val skipRustBuild = project.findProperty("skipRustBuild") == "true"
 
 val buildRustDebug by tasks.registering(Exec::class) {

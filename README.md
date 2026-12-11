@@ -75,7 +75,7 @@ Windows PowerShell 一键构建：
 ./gradlew :app:assembleDebug
 ```
 
-输出 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。如需同时包含 `x86_64` 模拟器架构，可附加 `-PincludeX86_64=true`（或 `-IncludeX86_64`）。
+输出 APK 位于 `app/build/outputs/apk/release/Busic_v<版本号>.apk`（Debug 为 `app/build/outputs/apk/debug/Busic_v<版本号>-debug.apk`）。如需同时包含 `x86_64` 模拟器架构，可附加 `-PincludeX86_64=true`（或 `-IncludeX86_64`）。
 
 ## 致谢
 
