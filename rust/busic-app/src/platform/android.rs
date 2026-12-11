@@ -376,14 +376,20 @@ impl PlatformBridge for AndroidPlatform {
             let jtitle = env.new_string(&state.title)?;
             let jartist = env.new_string(&state.artist)?;
             let jalbum = env.new_string(&state.album)?;
+            let jart_path = env.new_string(&state.artwork_path)?;
+            let jart_uri = env.new_string(&state.artwork_uri)?;
+            let jtrack_uri = env.new_string(&state.track_uri)?;
             env.call_method(
                 act,
                 jni_str!("syncMediaNotification"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZJJZZ)V"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZJJZZ)V"),
                 &[
                     JValue::Object(&jtitle),
                     JValue::Object(&jartist),
                     JValue::Object(&jalbum),
+                    JValue::Object(&jart_path),
+                    JValue::Object(&jart_uri),
+                    JValue::Object(&jtrack_uri),
                     JValue::Bool(state.is_playing),
                     JValue::Long(state.position_ms as jlong),
                     JValue::Long(state.duration_ms as jlong),

@@ -14,6 +14,9 @@ pub struct CachedArtwork {
     /// Pre-blurred backdrop texture (multi-pass large-radius separable blur with clamped edges)
     /// used for the enlarged blurred Now Playing / Lyrics stage background.
     pub blurred_texture: TextureHandle,
+    /// Local disk cache path for sharing decoded/downloaded cover art with OS media controls
+    /// (e.g. Android `MediaSession` / `Notification` without large Binder payloads).
+    pub disk_path: Option<PathBuf>,
     pub accent_rgb: [u8; 3],
     pub secondary_rgb: [u8; 3],
     pub average_luma: f32,
@@ -24,6 +27,7 @@ pub struct CachedArtwork {
 
 struct DecodedArt {
     key: String,
+    disk_path: Option<PathBuf>,
     width: usize,
     height: usize,
     rgba: Vec<u8>,
@@ -98,6 +102,7 @@ impl ArtworkCache {
                 Some(CachedArtwork {
                     texture: tex,
                     blurred_texture,
+                    disk_path: decoded.disk_path,
                     accent_rgb: decoded.accent_rgb,
                     secondary_rgb: decoded.secondary_rgb,
                     average_luma: decoded.average_luma,
@@ -146,15 +151,16 @@ impl ArtworkCache {
         let repaint_ctx = ctx.clone();
 
         std::thread::spawn(move || {
-            let bytes = fetch_art_bytes(
+            let fetched = fetch_art_bytes(
                 &platform,
                 &cache_dir,
+                &key_owned,
                 art_owned.as_deref(),
                 track_owned.as_deref(),
                 path_owned.as_deref(),
             );
-            if let Some(raw) = bytes {
-                if let Some(decoded) = decode_and_extract(&key_owned, &raw) {
+            if let Some((raw, disk_path)) = fetched {
+                if let Some(decoded) = decode_and_extract(&key_owned, disk_path, &raw) {
                     let _ = tx.send(decoded);
                     repaint_ctx.request_repaint();
                     return;
@@ -165,6 +171,19 @@ impl ArtworkCache {
         });
 
         None
+    }
+
+    /// Triggers artwork loading if needed and returns the cached local file path once available.
+    pub fn cached_disk_path(
+        &mut self,
+        art_uri: Option<&str>,
+        track_uri: Option<&str>,
+        file_path: Option<&str>,
+        ctx: &Context,
+    ) -> Option<String> {
+        self.get_or_load(art_uri, track_uri, file_path, ctx)
+            .and_then(|art| art.disk_path.as_ref())
+            .map(|p| p.to_string_lossy().to_string())
     }
 
     pub fn load_rgba_texture(
@@ -182,16 +201,26 @@ impl ArtworkCache {
 fn fetch_art_bytes(
     platform: &SharedPlatform,
     cache_dir: &Path,
+    cache_key: &str,
     art_uri: Option<&str>,
     track_uri: Option<&str>,
     file_path: Option<&str>,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, Option<PathBuf>)> {
+    let key_disk_path = cache_dir.join(format!("{}.img", sha256_prefix_hex(cache_key, 24)));
+    let write_cache = |path: &Path, bytes: &[u8]| -> Option<PathBuf> {
+        if path.is_file() || std::fs::write(path, bytes).is_ok() {
+            Some(path.to_path_buf())
+        } else {
+            None
+        }
+    };
+
     if let Some(uri) = art_uri.filter(|s| !s.trim().is_empty()) {
         if uri.starts_with("http://") || uri.starts_with("https://") {
             let disk_path = cache_dir.join(format!("{}.img", sha256_prefix_hex(uri, 24)));
             if let Ok(cached) = std::fs::read(&disk_path) {
                 if !cached.is_empty() {
-                    return Some(cached);
+                    return Some((cached, Some(disk_path)));
                 }
             }
             if let Ok(resp) = shared_agent()
@@ -209,21 +238,33 @@ fn fetch_art_bytes(
                         .is_ok()
                         && !buf.is_empty()
                     {
-                        let _ = std::fs::write(&disk_path, &buf);
-                        return Some(buf);
+                        let saved = write_cache(&disk_path, &buf);
+                        return Some((buf, saved));
                     }
                 }
             }
             return None;
         }
+        if let Ok(cached) = std::fs::read(&key_disk_path) {
+            if !cached.is_empty() {
+                return Some((cached, Some(key_disk_path)));
+            }
+        }
         if let Some(bytes) = platform.read_embedded_artwork(uri) {
-            return Some(bytes);
+            let saved = write_cache(&key_disk_path, &bytes);
+            return Some((bytes, saved));
         }
     }
 
     if let Some(uri) = track_uri.filter(|s| s.starts_with("content://")) {
+        if let Ok(cached) = std::fs::read(&key_disk_path) {
+            if !cached.is_empty() {
+                return Some((cached, Some(key_disk_path)));
+            }
+        }
         if let Some(bytes) = platform.read_embedded_artwork(uri) {
-            return Some(bytes);
+            let saved = write_cache(&key_disk_path, &bytes);
+            return Some((bytes, saved));
         }
     }
 
@@ -242,7 +283,7 @@ fn fetch_art_bytes(
                 if candidate.is_file() {
                     if let Ok(bytes) = std::fs::read(&candidate) {
                         if !bytes.is_empty() {
-                            return Some(bytes);
+                            return Some((bytes, Some(candidate)));
                         }
                     }
                 }
@@ -252,7 +293,7 @@ fn fetch_art_bytes(
     None
 }
 
-fn decode_and_extract(key: &str, raw: &[u8]) -> Option<DecodedArt> {
+fn decode_and_extract(key: &str, disk_path: Option<PathBuf>, raw: &[u8]) -> Option<DecodedArt> {
     let img = image::load_from_memory(raw).ok()?;
     let resized = if img.width() > 384 || img.height() > 384 {
         img.resize(384, 384, FilterType::Triangle)
@@ -271,6 +312,7 @@ fn decode_and_extract(key: &str, raw: &[u8]) -> Option<DecodedArt> {
     let (blur_width, blur_height, blur_rgba) = build_blurred_backdrop(&resized);
     Some(DecodedArt {
         key: key.to_string(),
+        disk_path,
         width: w as usize,
         height: h as usize,
         rgba,

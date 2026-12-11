@@ -10,14 +10,27 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.MediaMetadataRetriever
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Lightweight Android foreground Service wrapping the platform MediaSession,
@@ -33,6 +46,21 @@ class BusicMediaService : Service() {
     private var pauseOnNoisy: Boolean = true
     private var handleAudioFocus: Boolean = true
     private var foregroundStarted: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artworkExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    private var latestTitle: String = "Busic"
+    private var latestArtist: String = ""
+    private var latestAlbum: String = ""
+    private var latestIsPlaying: Boolean = false
+    private var latestPositionMs: Long = 0L
+    private var latestDurationMs: Long = 0L
+    private var latestSyncElapsedMs: Long = 0L
+
+    private var latestTrackArtId: String = ""
+    private var latestArtworkPath: String = ""
+    private var latestArtworkBitmap: Bitmap? = null
+    private var artworkGeneration: Long = 0L
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -80,15 +108,39 @@ class BusicMediaService : Service() {
                 val title = intent.getStringExtra("title").orEmpty().ifEmpty { "Busic" }
                 val artist = intent.getStringExtra("artist").orEmpty()
                 val album = intent.getStringExtra("album").orEmpty()
+                val artworkPath = intent.getStringExtra("artworkPath").orEmpty()
+                val artworkUri = intent.getStringExtra("artworkUri").orEmpty()
+                val trackUri = intent.getStringExtra("trackUri").orEmpty()
                 val isPlaying = intent.getBooleanExtra("isPlaying", false)
                 val posMs = intent.getLongExtra("positionMs", 0L)
                 val durMs = intent.getLongExtra("durationMs", 0L)
                 pauseOnNoisy = intent.getBooleanExtra("pauseOnNoisy", true)
                 handleAudioFocus = intent.getBooleanExtra("handleAudioFocus", true)
 
+                latestTitle = title
+                latestArtist = artist
+                latestAlbum = album
+                latestIsPlaying = isPlaying
+                latestPositionMs = posMs
+                latestDurationMs = durMs
+                latestSyncElapsedMs = SystemClock.elapsedRealtime()
+
+                val trackArtId = "$artworkUri|$trackUri"
+                val trackChanged = trackArtId != latestTrackArtId
+                val pathArrived = artworkPath.isNotEmpty() && artworkPath != latestArtworkPath
+                if (trackChanged) {
+                    latestTrackArtId = trackArtId
+                    latestArtworkPath = artworkPath
+                    latestArtworkBitmap = null
+                    requestArtworkLoadAsync(artworkPath, artworkUri, trackUri)
+                } else if (latestArtworkBitmap == null && pathArrived) {
+                    latestArtworkPath = artworkPath
+                    requestArtworkLoadAsync(artworkPath, artworkUri, trackUri)
+                }
+
                 updateAudioFocusAndNoisy(isPlaying)
-                updateMediaSession(title, artist, album, isPlaying, posMs, durMs)
-                val notification = buildNotification(title, artist, isPlaying)
+                updateMediaSession(title, artist, album, isPlaying, posMs, durMs, latestArtworkBitmap)
+                val notification = buildNotification(title, artist, isPlaying, latestArtworkBitmap)
 
                 if (isPlaying || !foregroundStarted) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -139,13 +191,183 @@ class BusicMediaService : Service() {
         }
     }
 
+    private fun requestArtworkLoadAsync(
+        artworkPath: String,
+        artworkUri: String,
+        trackUri: String
+    ) {
+        val gen = ++artworkGeneration
+        if (artworkPath.isEmpty() && artworkUri.isEmpty() && trackUri.isEmpty()) {
+            return
+        }
+        runCatching {
+            artworkExecutor.execute {
+                val bmp = loadArtworkBitmap(artworkPath, artworkUri, trackUri)
+                if (bmp != null) {
+                    mainHandler.post {
+                        if (gen != artworkGeneration || mediaSession == null) return@post
+                        latestArtworkBitmap = bmp
+                        val effectivePosMs = if (latestIsPlaying) {
+                            latestPositionMs + (SystemClock.elapsedRealtime() - latestSyncElapsedMs).coerceAtLeast(0L)
+                        } else {
+                            latestPositionMs
+                        }
+                        updateMediaSession(
+                            latestTitle,
+                            latestArtist,
+                            latestAlbum,
+                            latestIsPlaying,
+                            effectivePosMs,
+                            latestDurationMs,
+                            bmp
+                        )
+                        val notification = buildNotification(
+                            latestTitle,
+                            latestArtist,
+                            latestIsPlaying,
+                            bmp
+                        )
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        nm?.notify(NOTIFICATION_ID, notification)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadArtworkBitmap(
+        artworkPath: String,
+        artworkUri: String,
+        trackUri: String
+    ): Bitmap? {
+        if (artworkPath.isNotEmpty()) {
+            val file = File(artworkPath)
+            if (file.isFile && file.length() > 0L) {
+                decodeSampledBitmapFromFile(file.absolutePath, MAX_ARTWORK_DIM_PX)?.let { return it }
+            }
+        }
+
+        if (artworkUri.startsWith("content://")) {
+            runCatching {
+                contentResolver.openInputStream(Uri.parse(artworkUri))?.use { stream ->
+                    readBoundedBytes(stream, MAX_ARTWORK_BYTES)
+                }
+            }.getOrNull()?.let { bytes ->
+                decodeSampledBitmapFromBytes(bytes, MAX_ARTWORK_DIM_PX)?.let { return it }
+            }
+        } else if (artworkUri.startsWith("http://") || artworkUri.startsWith("https://")) {
+            downloadArtworkBytes(artworkUri)?.let { bytes ->
+                decodeSampledBitmapFromBytes(bytes, MAX_ARTWORK_DIM_PX)?.let { return it }
+            }
+        }
+
+        if (trackUri.startsWith("content://")) {
+            val retriever = MediaMetadataRetriever()
+            val embedded = try {
+                retriever.setDataSource(this, Uri.parse(trackUri))
+                retriever.embeddedPicture
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+            if (embedded != null && embedded.isNotEmpty()) {
+                decodeSampledBitmapFromBytes(embedded, MAX_ARTWORK_DIM_PX)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun downloadArtworkBytes(urlString: String): ByteArray? {
+        return runCatching {
+            val conn = (URL(urlString).openConnection() as? HttpURLConnection) ?: return null
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Busic)")
+            try {
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.use { readBoundedBytes(it, MAX_ARTWORK_BYTES) }
+                } else {
+                    null
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray().takeIf { it.isNotEmpty() }
+    }
+
+    private fun decodeSampledBitmapFromFile(path: String, maxDim: Int): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = BitmapFactory.decodeFile(path, opts) ?: return null
+            scaleDownIfNeeded(raw, maxDim)
+        }.getOrNull()
+    }
+
+    private fun decodeSampledBitmapFromBytes(bytes: ByteArray, maxDim: Int): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+            scaleDownIfNeeded(raw, maxDim)
+        }.getOrNull()
+    }
+
+    private fun computeInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        var sample = 1
+        val largest = maxOf(width, height)
+        if (largest <= 0) return 1
+        while (largest / (sample * 2) >= maxDim) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        val largest = maxOf(w, h)
+        if (largest <= maxDim || w <= 0 || h <= 0) return bitmap
+        val ratio = maxDim.toFloat() / largest.toFloat()
+        val dstW = (w * ratio).toInt().coerceAtLeast(1)
+        val dstH = (h * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, dstW, dstH, true)
+    }
+
     private fun updateMediaSession(
         title: String,
         artist: String,
         album: String,
         isPlaying: Boolean,
         positionMs: Long,
-        durationMs: Long
+        durationMs: Long,
+        artwork: Bitmap?
     ) {
         val session = mediaSession ?: return
         val meta = MediaMetadata.Builder()
@@ -155,6 +377,10 @@ class BusicMediaService : Service() {
             .apply {
                 if (durationMs > 0) {
                     putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                }
+                if (artwork != null) {
+                    putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+                    putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
                 }
             }
             .build()
@@ -174,7 +400,12 @@ class BusicMediaService : Service() {
         session.setPlaybackState(playbackState)
     }
 
-    private fun buildNotification(title: String, artist: String, isPlaying: Boolean): Notification {
+    private fun buildNotification(
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        artwork: Bitmap?
+    ): Notification {
         val contentIntent = Intent(this, BusicActivity::class.java).apply {
             putExtra(BusicActivity.EXTRA_OPEN_NOW_PLAYING, true)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -208,6 +439,7 @@ class BusicMediaService : Service() {
 
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setLargeIcon(artwork)
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(openPi)
@@ -241,6 +473,9 @@ class BusicMediaService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        artworkGeneration++
+        artworkExecutor.shutdownNow()
+        latestArtworkBitmap = null
         if (noisyRegistered) {
             runCatching { unregisterReceiver(noisyReceiver) }
             noisyRegistered = false
@@ -266,6 +501,8 @@ class BusicMediaService : Service() {
 
         private const val CHANNEL_ID = "busic_playback_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val MAX_ARTWORK_DIM_PX = 512
+        private const val MAX_ARTWORK_BYTES = 4 * 1024 * 1024
 
         private const val NATIVE_PLAY = 1
         private const val NATIVE_PAUSE = 2

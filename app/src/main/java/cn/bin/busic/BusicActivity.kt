@@ -602,6 +602,9 @@ class BusicActivity : GameActivity() {
         title: String,
         artist: String,
         album: String,
+        artworkPath: String,
+        artworkUri: String,
+        trackUri: String,
         isPlaying: Boolean,
         positionMs: Long,
         durationMs: Long,
@@ -614,6 +617,9 @@ class BusicActivity : GameActivity() {
                 putExtra("title", title)
                 putExtra("artist", artist)
                 putExtra("album", album)
+                putExtra("artworkPath", artworkPath)
+                putExtra("artworkUri", artworkUri)
+                putExtra("trackUri", trackUri)
                 putExtra("isPlaying", isPlaying)
                 putExtra("positionMs", positionMs)
                 putExtra("durationMs", durationMs)

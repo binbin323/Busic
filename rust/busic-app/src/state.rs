@@ -2105,7 +2105,7 @@ impl BusicState {
             }
         }
 
-        self.sync_media_notification_if_needed();
+        self.sync_media_notification_if_needed(ctx);
 
         if self.state_dirty && self.last_state_save.elapsed() >= Duration::from_secs(2) {
             self.flush_persistence();
@@ -2382,24 +2382,39 @@ impl BusicState {
         }
     }
 
-    fn sync_media_notification_if_needed(&mut self) {
-        let Some(track) = &self.playback.current_track else {
+    fn sync_media_notification_if_needed(&mut self, ctx: &Context) {
+        let Some(track) = self.playback.current_track.clone() else {
             return;
         };
+        let artwork_path = self
+            .artwork
+            .cached_disk_path(
+                track.album_art_uri.as_deref(),
+                Some(&track.uri),
+                track.file_path.as_deref(),
+                ctx,
+            )
+            .unwrap_or_default();
+        let artwork_uri = track.album_art_uri.clone().unwrap_or_default();
         let key = format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}",
             track.id,
             self.playback.is_playing,
             self.settings.pause_on_noisy,
-            self.settings.handle_audio_focus
+            self.settings.handle_audio_focus,
+            artwork_path,
+            artwork_uri,
         );
         if key != self.last_synced_key || self.last_media_sync.elapsed() >= Duration::from_secs(5) {
             self.last_synced_key = key;
             self.last_media_sync = Instant::now();
             self.platform.sync_media_notification(&MediaNotificationState {
-                title: track.title.clone(),
-                artist: track.artist.clone(),
-                album: track.album.clone(),
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                artwork_path,
+                artwork_uri,
+                track_uri: track.uri,
                 is_playing: self.playback.is_playing,
                 position_ms: self.playback.position_ms,
                 duration_ms: self.playback.duration_ms,
