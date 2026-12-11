@@ -182,9 +182,17 @@ pub enum WorkerEvent {
         playlist_id: i64,
         tracks: Vec<AudioTrack>,
     },
+    NeteasePlaylistError {
+        playlist_id: i64,
+        error: String,
+    },
     NeteaseAlbumTracks {
         album_id: i64,
         tracks: Vec<AudioTrack>,
+    },
+    NeteaseAlbumError {
+        album_id: i64,
+        error: String,
     },
     NeteaseQrReady {
         key: String,
@@ -216,6 +224,10 @@ pub enum WorkerEvent {
         dir_id: i32,
         tracks: Vec<AudioTrack>,
     },
+    QqPlaylistError {
+        dir_id: i32,
+        error: String,
+    },
     QqActionDone(String),
     QqError(String),
     OnlineSearchDone {
@@ -228,6 +240,36 @@ pub enum WorkerEvent {
     },
     LyricsSearchDone(Vec<AudioTrack>),
     Toast(String),
+}
+
+/// Wrapper around `mpsc::Sender<WorkerEvent>` that always wakes the GUI render loop
+/// immediately after enqueuing a background worker result so idle sub-pages update
+/// without requiring another user touch event.
+#[derive(Clone)]
+pub struct WorkerSender {
+    inner: Sender<WorkerEvent>,
+    on_send: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl WorkerSender {
+    pub fn new(inner: Sender<WorkerEvent>) -> Self {
+        Self::with_waker(inner, Arc::new(crate::platform::request_ui_repaint))
+    }
+
+    pub fn with_waker(
+        inner: Sender<WorkerEvent>,
+        on_send: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self { inner, on_send }
+    }
+
+    pub fn send(&self, evt: WorkerEvent) -> Result<(), mpsc::SendError<WorkerEvent>> {
+        let res = self.inner.send(evt);
+        if res.is_ok() {
+            (self.on_send)();
+        }
+        res
+    }
 }
 
 pub struct NeteaseLoginUiState {
@@ -299,7 +341,7 @@ pub struct BusicState {
     pub artwork: ArtworkCache,
     pub lyrics_repo: Arc<LyricsRepository>,
 
-    pub tx: Sender<WorkerEvent>,
+    pub tx: WorkerSender,
     pub rx: Receiver<WorkerEvent>,
 
     // Runtime & UI layout
@@ -368,7 +410,11 @@ pub struct BusicState {
     pub netease_daily_tracks: Vec<AudioTrack>,
     pub netease_liked_ids: HashSet<i64>,
     pub netease_playlist_cache: HashMap<i64, Vec<AudioTrack>>,
+    pub netease_playlist_loading: HashSet<i64>,
+    pub netease_playlist_errors: HashMap<i64, String>,
     pub netease_album_cache: HashMap<i64, Vec<AudioTrack>>,
+    pub netease_album_loading: HashSet<i64>,
+    pub netease_album_errors: HashMap<i64, String>,
     pub netease_loading: bool,
 
     // QQ Music state
@@ -377,6 +423,8 @@ pub struct BusicState {
     pub qq_liked_ids: HashSet<i64>,
     pub qq_selected_dir_id: Option<i32>,
     pub qq_playlist_cache: HashMap<i32, Vec<AudioTrack>>,
+    pub qq_playlist_loading: HashSet<i32>,
+    pub qq_playlist_errors: HashMap<i32, String>,
     pub qq_loading: bool,
 
     // Search state
@@ -453,6 +501,7 @@ impl BusicState {
             Some(breeze_loader),
             persisted.settings.netease_quality,
         );
+        engine.set_event_waker(Arc::new(crate::platform::request_ui_repaint));
         engine.set_play_mode(persisted.play_mode);
         engine.set_qq_session(qq_session.clone());
 
@@ -466,7 +515,8 @@ impl BusicState {
         }
 
         let lyrics_repo = Arc::new(LyricsRepository::new(platform.cache_dir()));
-        let (tx, rx) = mpsc::channel();
+        let (raw_tx, rx) = mpsc::channel();
+        let tx = WorkerSender::new(raw_tx);
         let artwork = ArtworkCache::new(platform.clone());
 
         let mut online_source_tracks: HashMap<String, Vec<AudioTrack>> = HashMap::new();
@@ -543,13 +593,19 @@ impl BusicState {
             netease_daily_tracks: persisted.netease_daily_songs,
             netease_liked_ids: persisted.netease_liked_song_ids,
             netease_playlist_cache: persisted.netease_playlist_tracks,
+            netease_playlist_loading: HashSet::new(),
+            netease_playlist_errors: HashMap::new(),
             netease_album_cache: HashMap::new(),
+            netease_album_loading: HashSet::new(),
+            netease_album_errors: HashMap::new(),
             netease_loading: false,
             qq_session,
             qq_playlists: Vec::new(),
             qq_liked_ids: HashSet::new(),
             qq_selected_dir_id: None,
             qq_playlist_cache: HashMap::new(),
+            qq_playlist_loading: HashSet::new(),
+            qq_playlist_errors: HashMap::new(),
             qq_loading: false,
             search_tab: SearchTab::Online,
             search_query: String::new(),
@@ -1504,8 +1560,12 @@ impl BusicState {
         });
     }
 
-    pub fn load_netease_playlist_tracks(&self, meta: &NeteasePlaylistMeta) {
+    pub fn load_netease_playlist_tracks(&mut self, meta: &NeteasePlaylistMeta) {
         let id = meta.id;
+        if !self.netease_playlist_loading.insert(id) {
+            return;
+        }
+        self.netease_playlist_errors.remove(&id);
         let name = meta.name.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || match NeteaseClient::global().fetch_playlist_tracks(id, &name) {
@@ -1516,13 +1576,20 @@ impl BusicState {
                 });
             }
             Err(err) => {
-                let _ = tx.send(WorkerEvent::NeteaseError(err));
+                let _ = tx.send(WorkerEvent::NeteasePlaylistError {
+                    playlist_id: id,
+                    error: err,
+                });
             }
         });
     }
 
-    pub fn load_netease_album_tracks(&self, meta: &NeteaseAlbumMeta) {
+    pub fn load_netease_album_tracks(&mut self, meta: &NeteaseAlbumMeta) {
         let id = meta.id;
+        if !self.netease_album_loading.insert(id) {
+            return;
+        }
+        self.netease_album_errors.remove(&id);
         let name = meta.name.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || match NeteaseClient::global().fetch_album_tracks(id, &name) {
@@ -1533,7 +1600,10 @@ impl BusicState {
                 });
             }
             Err(err) => {
-                let _ = tx.send(WorkerEvent::NeteaseError(err));
+                let _ = tx.send(WorkerEvent::NeteaseAlbumError {
+                    album_id: id,
+                    error: err,
+                });
             }
         });
     }
@@ -1642,6 +1712,8 @@ impl BusicState {
         self.qq_playlists.clear();
         self.qq_liked_ids.clear();
         self.qq_playlist_cache.clear();
+        self.qq_playlist_loading.clear();
+        self.qq_playlist_errors.clear();
         self.show_toast(self.t("已退出 QQ 音乐账号", "Signed out of QQ Music").to_string());
     }
 
@@ -1674,15 +1746,19 @@ impl BusicState {
         let Some(session) = self.qq_session.clone() else {
             return;
         };
-        self.qq_selected_dir_id = Some(pl.directory_id);
         let dir_id = pl.directory_id;
+        self.qq_selected_dir_id = Some(dir_id);
+        if !self.qq_playlist_loading.insert(dir_id) {
+            return;
+        }
+        self.qq_playlist_errors.remove(&dir_id);
         let tx = self.tx.clone();
         std::thread::spawn(move || match qqmusic::playlist_tracks(&session, &pl) {
             Ok(tracks) => {
                 let _ = tx.send(WorkerEvent::QqPlaylistTracks { dir_id, tracks });
             }
             Err(err) => {
-                let _ = tx.send(WorkerEvent::QqError(err));
+                let _ = tx.send(WorkerEvent::QqPlaylistError { dir_id, error: err });
             }
         });
     }
@@ -1712,7 +1788,6 @@ impl BusicState {
                 query: q,
                 tracks: res.tracks,
             });
-            crate::platform::request_ui_repaint();
         });
     }
 
@@ -1935,7 +2010,9 @@ impl BusicState {
 
         self.playback = self.engine.snapshot();
         self.stem_status = LiveStemController::global().status();
+        let mut woke_state = false;
         for evt in self.engine.drain_events() {
+            woke_state = true;
             match evt {
                 EngineEvent::TrackChanged {
                     track,
@@ -1981,9 +2058,15 @@ impl BusicState {
 
         while let Ok(msg) = self.rx.try_recv() {
             self.handle_worker_event(msg, ctx);
+            woke_state = true;
         }
 
-        self.artwork.poll(ctx);
+        if self.artwork.poll(ctx) {
+            woke_state = true;
+        }
+        if woke_state {
+            ctx.request_repaint();
+        }
 
         if self.show_netease_login_dialog
             && (self.netease_login_ui.tab == NeteaseLoginTab::Qr
@@ -2038,7 +2121,7 @@ impl BusicState {
 
         if self.playback.is_playing
             || self.playback.is_buffering
-            || self.local_scanning
+            || self.has_pending_async_work()
             || on_home
             || Instant::now() < self.splash_until
             || self.show_netease_login_dialog
@@ -2052,6 +2135,18 @@ impl BusicState {
             };
             ctx.request_repaint_after(interval);
         }
+    }
+
+    pub fn has_pending_async_work(&self) -> bool {
+        self.local_scanning
+            || self.netease_loading
+            || self.qq_loading
+            || self.online_search_loading
+            || self.lyrics_loading
+            || self.lyrics_search_loading
+            || !self.netease_playlist_loading.is_empty()
+            || !self.netease_album_loading.is_empty()
+            || !self.qq_playlist_loading.is_empty()
     }
 
     fn handle_worker_event(&mut self, evt: WorkerEvent, ctx: &Context) {
@@ -2096,10 +2191,25 @@ impl BusicState {
                 playlist_id,
                 tracks,
             } => {
+                self.netease_playlist_loading.remove(&playlist_id);
+                self.netease_playlist_errors.remove(&playlist_id);
                 self.netease_playlist_cache.insert(playlist_id, tracks);
             }
+            WorkerEvent::NeteasePlaylistError { playlist_id, error } => {
+                self.netease_playlist_loading.remove(&playlist_id);
+                self.netease_playlist_errors
+                    .insert(playlist_id, error.clone());
+                self.show_toast(error);
+            }
             WorkerEvent::NeteaseAlbumTracks { album_id, tracks } => {
+                self.netease_album_loading.remove(&album_id);
+                self.netease_album_errors.remove(&album_id);
                 self.netease_album_cache.insert(album_id, tracks);
+            }
+            WorkerEvent::NeteaseAlbumError { album_id, error } => {
+                self.netease_album_loading.remove(&album_id);
+                self.netease_album_errors.insert(album_id, error.clone());
+                self.show_toast(error);
             }
             WorkerEvent::NeteaseQrReady {
                 key,
@@ -2231,7 +2341,14 @@ impl BusicState {
                 }
             }
             WorkerEvent::QqPlaylistTracks { dir_id, tracks } => {
+                self.qq_playlist_loading.remove(&dir_id);
+                self.qq_playlist_errors.remove(&dir_id);
                 self.qq_playlist_cache.insert(dir_id, tracks);
+            }
+            WorkerEvent::QqPlaylistError { dir_id, error } => {
+                self.qq_playlist_loading.remove(&dir_id);
+                self.qq_playlist_errors.insert(dir_id, error.clone());
+                self.show_toast(error);
             }
             WorkerEvent::QqActionDone(msg) => {
                 self.show_toast(msg);
@@ -2298,4 +2415,58 @@ pub fn now_epoch_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[test]
+    fn worker_sender_wakes_ui_on_every_sent_event() {
+        let (raw_tx, rx) = mpsc::channel();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let wakes_cb = Arc::clone(&wakes);
+        let tx = WorkerSender::with_waker(
+            raw_tx,
+            Arc::new(move || {
+                wakes_cb.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+
+        assert!(
+            tx.send(WorkerEvent::NeteasePlaylistTracks {
+                playlist_id: 1001,
+                tracks: Vec::new(),
+            })
+            .is_ok()
+        );
+        assert!(
+            tx.send(WorkerEvent::NeteasePlaylistError {
+                playlist_id: 1002,
+                error: "timeout".to_string(),
+            })
+            .is_ok()
+        );
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WorkerEvent::NeteasePlaylistTracks {
+                playlist_id: 1001,
+                ..
+            })
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WorkerEvent::NeteasePlaylistError {
+                playlist_id: 1002,
+                ..
+            })
+        ));
+
+        drop(rx);
+        assert!(tx.send(WorkerEvent::Toast("dropped".to_string())).is_err());
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    }
 }

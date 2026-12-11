@@ -16,6 +16,10 @@ use crate::output::AudioOutput;
 /// Platform hook for opening Android `content://` URIs as seekable files.
 pub type ContentOpener = Arc<dyn Fn(&str) -> Result<File, String> + Send + Sync>;
 
+/// Optional callback invoked when the engine emits a discrete state/track/error event,
+/// used by GUI frontends to immediately wake their render loop while idle/paused.
+pub type EventWaker = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Debug, Clone, Default)]
 pub struct PlaybackSnapshot {
     pub queue: Vec<AudioTrack>,
@@ -78,6 +82,7 @@ pub struct BusicAudioEngine {
     tx: Sender<EngineCommand>,
     snapshot: Arc<RwLock<PlaybackSnapshot>>,
     events: Arc<std::sync::Mutex<Receiver<EngineEvent>>>,
+    event_waker: Arc<RwLock<Option<EventWaker>>>,
 }
 
 impl BusicAudioEngine {
@@ -90,6 +95,8 @@ impl BusicAudioEngine {
         let (evt_tx, evt_rx) = mpsc::channel();
         let snapshot = Arc::new(RwLock::new(PlaybackSnapshot::default()));
         let worker_snap = Arc::clone(&snapshot);
+        let event_waker: Arc<RwLock<Option<EventWaker>>> = Arc::new(RwLock::new(None));
+        let worker_waker = Arc::clone(&event_waker);
 
         std::thread::Builder::new()
             .name("busic-audio-engine".to_string())
@@ -98,6 +105,7 @@ impl BusicAudioEngine {
                     cmd_rx,
                     evt_tx,
                     worker_snap,
+                    worker_waker,
                     content_opener,
                     breeze_loader,
                     initial_quality,
@@ -110,6 +118,13 @@ impl BusicAudioEngine {
             tx: cmd_tx,
             snapshot,
             events: Arc::new(std::sync::Mutex::new(evt_rx)),
+            event_waker,
+        }
+    }
+
+    pub fn set_event_waker(&self, waker: EventWaker) {
+        if let Ok(mut guard) = self.event_waker.write() {
+            *guard = Some(waker);
         }
     }
 
@@ -211,6 +226,7 @@ struct AudioWorker {
     rx: Receiver<EngineCommand>,
     evt_tx: Sender<EngineEvent>,
     snapshot: Arc<RwLock<PlaybackSnapshot>>,
+    event_waker: Arc<RwLock<Option<EventWaker>>>,
     content_opener: Option<ContentOpener>,
     preferred_quality: NeteaseQuality,
     qq_session: Option<QqMusicSession>,
@@ -245,6 +261,7 @@ impl AudioWorker {
         rx: Receiver<EngineCommand>,
         evt_tx: Sender<EngineEvent>,
         snapshot: Arc<RwLock<PlaybackSnapshot>>,
+        event_waker: Arc<RwLock<Option<EventWaker>>>,
         content_opener: Option<ContentOpener>,
         breeze_loader: Option<ModelBytesLoader>,
         initial_quality: NeteaseQuality,
@@ -253,6 +270,7 @@ impl AudioWorker {
             rx,
             evt_tx,
             snapshot,
+            event_waker,
             content_opener,
             preferred_quality: initial_quality,
             qq_session: None,
@@ -422,11 +440,11 @@ impl AudioWorker {
                         out.ensure_started();
                         out.ring().set_playing(true);
                     }
-                    let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+                    self.publish_snapshot();
+                    self.emit_event(EngineEvent::PlaybackStateChanged {
                         is_playing: true,
                         is_buffering: false,
                     });
-                    self.publish_snapshot();
                 }
             }
             EngineCommand::Pause => {
@@ -434,11 +452,11 @@ impl AudioWorker {
                 if let Some(out) = &self.output {
                     out.ring().set_playing(false);
                 }
-                let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+                self.publish_snapshot();
+                self.emit_event(EngineEvent::PlaybackStateChanged {
                     is_playing: false,
                     is_buffering: false,
                 });
-                self.publish_snapshot();
             }
             EngineCommand::TogglePlayPause => {
                 if self.is_playing {
@@ -626,11 +644,11 @@ impl AudioWorker {
             out.ring().reset_consumed(0);
         }
         self.publish_snapshot();
-        let _ = self.evt_tx.send(EngineEvent::TrackChanged {
+        self.emit_event(EngineEvent::TrackChanged {
             track: track.clone(),
             auto_transition,
         });
-        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+        self.emit_event(EngineEvent::PlaybackStateChanged {
             is_playing: false,
             is_buffering: true,
         });
@@ -687,11 +705,11 @@ impl AudioWorker {
             self.pump_audio();
         }
 
-        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+        self.publish_snapshot();
+        self.emit_event(EngineEvent::PlaybackStateChanged {
             is_playing: self.is_playing,
             is_buffering: false,
         });
-        self.publish_snapshot();
     }
 
     fn resolve_audio_input(&self, track: &AudioTrack) -> Result<AudioInput, String> {
@@ -779,12 +797,20 @@ impl AudioWorker {
         self.is_buffering = false;
         self.is_playing = false;
         self.error_message = Some(err.clone());
-        let _ = self.evt_tx.send(EngineEvent::Error(err));
-        let _ = self.evt_tx.send(EngineEvent::PlaybackStateChanged {
+        self.publish_snapshot();
+        self.emit_event(EngineEvent::Error(err));
+        self.emit_event(EngineEvent::PlaybackStateChanged {
             is_playing: false,
             is_buffering: false,
         });
-        self.publish_snapshot();
+    }
+
+    fn emit_event(&self, evt: EngineEvent) {
+        let _ = self.evt_tx.send(evt);
+        let waker = self.event_waker.read().ok().and_then(|g| g.clone());
+        if let Some(wake) = waker {
+            wake();
+        }
     }
 
     fn pump_audio(&mut self) {

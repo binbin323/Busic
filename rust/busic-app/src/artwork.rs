@@ -84,6 +84,7 @@ impl ArtworkCache {
         while let Ok(failed_key) = self.failed_rx.try_recv() {
             self.in_flight.remove(&failed_key);
             self.entries.insert(failed_key, None);
+            changed = true;
         }
         changed
     }
@@ -135,6 +136,7 @@ impl ArtworkCache {
                 }
             }
             let _ = failed_tx.send(key_owned);
+            repaint_ctx.request_repaint();
         });
 
         None

@@ -16,7 +16,7 @@ use crate::ui::components::{
     modal_bottom_sheet, paint_artwork_rect, paint_medium_text, pill_button, queue_ime_sync_text,
     render_segmented_tracks, section_header, tonal_card_frame, top_bar, truncate_to_width,
 };
-use crate::ui::icons::{Icon, paint_icon};
+use crate::ui::icons::{Icon, paint_icon, paint_icon_rotated};
 use crate::ui::shapes::segmented_item_radius;
 use crate::ui::theme::{BusicTheme, font_medium, font_regular};
 
@@ -286,6 +286,78 @@ pub fn show_netease_daily(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
         });
 }
 
+fn render_async_track_state_card(
+    ui: &mut Ui,
+    is_loading: bool,
+    error: Option<&str>,
+    loading_text: &str,
+    empty_text: &str,
+    retry_label: &str,
+    refresh_label: &str,
+    failed_title: &str,
+    theme: &BusicTheme,
+) -> bool {
+    let mut retry_clicked = false;
+    card_frame(theme, 24).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if is_loading {
+            let t = ui.ctx().input(|i| i.time);
+            ui.ctx().request_repaint();
+            ui.horizontal(|ui| {
+                let (icon_r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                paint_icon_rotated(
+                    ui.painter(),
+                    icon_r.center(),
+                    16.0,
+                    Icon::Refresh,
+                    (t * 4.2) as f32,
+                    theme.primary,
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new(loading_text).color(theme.on_surface_variant));
+            });
+        } else if let Some(err) = error {
+            bold_label(ui, failed_title, 15.0, theme.on_surface);
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(err)
+                    .size(12.5)
+                    .color(theme.on_surface_variant),
+            );
+            ui.add_space(12.0);
+            if filled_pill_button(
+                ui,
+                retry_label,
+                Some(Icon::Refresh),
+                theme.primary,
+                theme.on_primary,
+            )
+            .clicked()
+            {
+                retry_clicked = true;
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(empty_text).color(theme.on_surface_variant));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if filled_pill_button(
+                        ui,
+                        refresh_label,
+                        Some(Icon::Refresh),
+                        theme.secondary_container,
+                        theme.on_secondary_container,
+                    )
+                    .clicked()
+                    {
+                        retry_clicked = true;
+                    }
+                });
+            });
+        }
+    });
+    retry_clicked
+}
+
 pub fn show_netease_playlist_detail(
     ui: &mut Ui,
     meta: &NeteasePlaylistMeta,
@@ -293,6 +365,13 @@ pub fn show_netease_playlist_detail(
     theme: &BusicTheme,
 ) {
     let bottom_pad = state.insets.bottom + 106.0;
+    let cached = state.netease_playlist_cache.contains_key(&meta.id);
+    let mut is_loading = state.netease_playlist_loading.contains(&meta.id);
+    let error = state.netease_playlist_errors.get(&meta.id).cloned();
+    if !cached && !is_loading && error.is_none() {
+        state.load_netease_playlist_tracks(meta);
+        is_loading = true;
+    }
     let tracks = state
         .netease_playlist_cache
         .get(&meta.id)
@@ -376,13 +455,19 @@ pub fn show_netease_playlist_detail(
 
                 ui.add_space(14.0);
                 if tracks.is_empty() {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new(state.t("正在加载歌单曲目…", "Loading playlist tracks…"))
-                                .color(theme.on_surface_variant),
-                        );
-                    });
+                    if render_async_track_state_card(
+                        ui,
+                        is_loading,
+                        error.as_deref(),
+                        state.t("正在加载歌单曲目…", "Loading playlist tracks…"),
+                        state.t("歌单暂无歌曲", "No tracks in this playlist"),
+                        state.t("重试", "Retry"),
+                        state.t("刷新", "Refresh"),
+                        state.t("歌单加载失败", "Failed to load playlist"),
+                        theme,
+                    ) {
+                        state.load_netease_playlist_tracks(meta);
+                    }
                 } else {
                     render_segmented_tracks(ui, &tracks, state, theme);
                 }
@@ -398,6 +483,13 @@ pub fn show_netease_album_detail(
     theme: &BusicTheme,
 ) {
     let bottom_pad = state.insets.bottom + 106.0;
+    let cached = state.netease_album_cache.contains_key(&meta.id);
+    let mut is_loading = state.netease_album_loading.contains(&meta.id);
+    let error = state.netease_album_errors.get(&meta.id).cloned();
+    if !cached && !is_loading && error.is_none() {
+        state.load_netease_album_tracks(meta);
+        is_loading = true;
+    }
     let tracks = state
         .netease_album_cache
         .get(&meta.id)
@@ -479,13 +571,19 @@ pub fn show_netease_album_detail(
 
                 ui.add_space(14.0);
                 if tracks.is_empty() {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new(state.t("正在加载专辑曲目…", "Loading album tracks…"))
-                                .color(theme.on_surface_variant),
-                        );
-                    });
+                    if render_async_track_state_card(
+                        ui,
+                        is_loading,
+                        error.as_deref(),
+                        state.t("正在加载专辑曲目…", "Loading album tracks…"),
+                        state.t("专辑暂无歌曲", "No tracks in this album"),
+                        state.t("重试", "Retry"),
+                        state.t("刷新", "Refresh"),
+                        state.t("专辑加载失败", "Failed to load album"),
+                        theme,
+                    ) {
+                        state.load_netease_album_tracks(meta);
+                    }
                 } else {
                     render_segmented_tracks(ui, &tracks, state, theme);
                 }
@@ -551,6 +649,11 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
 
             ui.add_space(10.0);
             let playlists = state.qq_playlists.clone();
+            if state.qq_selected_dir_id.is_none() {
+                if let Some(first) = playlists.first().cloned() {
+                    state.load_qq_playlist_tracks(first);
+                }
+            }
             ScrollArea::horizontal().id_salt("qq_pl_tabs").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -569,19 +672,37 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                 if let Some(dir_id) = state.qq_selected_dir_id {
+                    let selected_pl = playlists.iter().find(|p| p.directory_id == dir_id).cloned();
+                    let cached = state.qq_playlist_cache.contains_key(&dir_id);
+                    let mut is_loading = state.qq_playlist_loading.contains(&dir_id);
+                    let error = state.qq_playlist_errors.get(&dir_id).cloned();
+                    if !cached && !is_loading && error.is_none() {
+                        if let Some(pl) = selected_pl.clone() {
+                            state.load_qq_playlist_tracks(pl);
+                            is_loading = true;
+                        }
+                    }
                     let tracks = state
                         .qq_playlist_cache
                         .get(&dir_id)
                         .cloned()
                         .unwrap_or_default();
                     if tracks.is_empty() {
-                        card_frame(theme, 24).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new(state.t("正在加载歌单…", "Loading playlist…"))
-                                    .color(theme.on_surface_variant),
-                            );
-                        });
+                        if render_async_track_state_card(
+                            ui,
+                            is_loading,
+                            error.as_deref(),
+                            state.t("正在加载歌单…", "Loading playlist…"),
+                            state.t("歌单暂无歌曲", "No tracks in this playlist"),
+                            state.t("重试", "Retry"),
+                            state.t("刷新", "Refresh"),
+                            state.t("歌单加载失败", "Failed to load playlist"),
+                            theme,
+                        ) {
+                            if let Some(pl) = selected_pl {
+                                state.load_qq_playlist_tracks(pl);
+                            }
+                        }
                     } else {
                         if filled_pill_button(
                             ui,
@@ -597,6 +718,18 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
                         ui.add_space(12.0);
                         render_segmented_tracks(ui, &tracks, state, theme);
                     }
+                } else if state.qq_loading {
+                    render_async_track_state_card(
+                        ui,
+                        true,
+                        None,
+                        state.t("正在加载歌单列表…", "Loading playlists…"),
+                        "",
+                        "",
+                        "",
+                        "",
+                        theme,
+                    );
                 }
                 ui.add_space(bottom_pad);
             });

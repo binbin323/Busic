@@ -7,4 +7,4 @@ pub use breeze::{
     BreezeStemProcessor, LiveStemController, ModelBytesLoader, float_sample_to_pcm16,
     pcm16_to_float_sample,
 };
-pub use engine::{BusicAudioEngine, ContentOpener, EngineEvent, PlaybackSnapshot};
+pub use engine::{BusicAudioEngine, ContentOpener, EngineEvent, EventWaker, PlaybackSnapshot};
