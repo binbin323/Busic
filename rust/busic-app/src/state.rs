@@ -1180,6 +1180,21 @@ impl BusicState {
         self.ensure_lyrics_for_track(&track, false);
     }
 
+    pub fn play_all_shuffled(&mut self, tracks: Vec<AudioTrack>) {
+        if tracks.is_empty() {
+            return;
+        }
+        self.engine
+            .set_play_mode(busic_core::model::PlayMode::Shuffle);
+        self.mark_dirty();
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as usize)
+            .unwrap_or(0);
+        let pick = tracks[seed % tracks.len()].clone();
+        self.play_track(pick, tracks);
+    }
+
     pub fn toggle_favorite(&mut self, track: &AudioTrack) {
         let now_fav = !self.is_track_favorited(track);
         if now_fav {

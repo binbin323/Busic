@@ -3,6 +3,7 @@ pub mod home;
 mod iconpark_svg;
 pub mod icons;
 pub mod lyrics_stage;
+pub mod mine;
 pub mod motion;
 pub mod now_playing;
 pub mod onboarding;
