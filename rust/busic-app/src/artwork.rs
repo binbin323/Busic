@@ -4,15 +4,19 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use busic_core::http::{sha256_prefix_hex, shared_agent};
-use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
+use egui::{Color32, ColorImage, Context, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode};
 use image::imageops::FilterType;
 
 use crate::platform::SharedPlatform;
 
 pub struct CachedArtwork {
     pub texture: TextureHandle,
+    /// Pre-blurred backdrop texture (multi-pass large-radius separable blur with clamped edges)
+    /// used for the enlarged blurred Now Playing / Lyrics stage background.
+    pub blurred_texture: TextureHandle,
     pub accent_rgb: [u8; 3],
     pub secondary_rgb: [u8; 3],
+    pub average_luma: f32,
     /// 5 distinct representative colors extracted across the artwork for multi-color fluid backgrounds:
     /// `[base_mood, blob0, blob1, blob2, blob3]`.
     pub fluid_colors: [[u8; 3]; 5],
@@ -23,8 +27,12 @@ struct DecodedArt {
     width: usize,
     height: usize,
     rgba: Vec<u8>,
+    blur_width: usize,
+    blur_height: usize,
+    blur_rgba: Vec<u8>,
     accent_rgb: [u8; 3],
     secondary_rgb: [u8; 3],
+    average_luma: f32,
     fluid_colors: [[u8; 3]; 5],
 }
 
@@ -70,12 +78,29 @@ impl ArtworkCache {
                 img,
                 TextureOptions::LINEAR,
             );
+            let blur_img = ColorImage::from_rgba_unmultiplied(
+                [decoded.blur_width, decoded.blur_height],
+                &decoded.blur_rgba,
+            );
+            let blur_opts = TextureOptions {
+                magnification: TextureFilter::Linear,
+                minification: TextureFilter::Linear,
+                wrap_mode: TextureWrapMode::ClampToEdge,
+                mipmap_mode: None,
+            };
+            let blurred_texture = ctx.load_texture(
+                format!("art_blur:{}", decoded.key),
+                blur_img,
+                blur_opts,
+            );
             self.entries.insert(
                 decoded.key,
                 Some(CachedArtwork {
                     texture: tex,
+                    blurred_texture,
                     accent_rgb: decoded.accent_rgb,
                     secondary_rgb: decoded.secondary_rgb,
+                    average_luma: decoded.average_luma,
                     fluid_colors: decoded.fluid_colors,
                 }),
             );
@@ -239,15 +264,131 @@ fn decode_and_extract(key: &str, raw: &[u8]) -> Option<DecodedArt> {
     let rgba = rgba_img.into_raw();
     let (accent_rgb, secondary_rgb, fluid_colors) =
         extract_multi_color_palette(&rgba, w as usize, h as usize);
+    let average_luma = (0.299 * secondary_rgb[0] as f32
+        + 0.587 * secondary_rgb[1] as f32
+        + 0.114 * secondary_rgb[2] as f32)
+        / 255.0;
+    let (blur_width, blur_height, blur_rgba) = build_blurred_backdrop(&resized);
     Some(DecodedArt {
         key: key.to_string(),
         width: w as usize,
         height: h as usize,
         rgba,
+        blur_width,
+        blur_height,
+        blur_rgba,
         accent_rgb,
         secondary_rgb,
+        average_luma,
         fluid_colors,
     })
+}
+
+/// Builds a silky, large-radius blurred RGBA backdrop (`<= 112px` max side) from decoded artwork
+/// using a gentle chroma lift followed by a 3-pass separable clamped box blur (Gaussian approximation
+/// with `sigma ≈ 12.5px` on `112px`, equivalent to ~175px screen-space blur when enlarged `1.5×`).
+pub(crate) fn build_blurred_backdrop(img: &image::DynamicImage) -> (usize, usize, Vec<u8>) {
+    let small = if img.width() > 112 || img.height() > 112 {
+        img.resize(112, 112, FilterType::Triangle)
+    } else {
+        img.clone()
+    };
+    let rgba_img = small.to_rgba8();
+    let (w_u32, h_u32) = rgba_img.dimensions();
+    let w = (w_u32 as usize).max(1);
+    let h = (h_u32 as usize).max(1);
+    let mut buf = rgba_img.into_raw();
+
+    // Rich saturation lift (+34% chroma) so heavy blurring preserves vibrant cover hues instead of greying out
+    for px in buf.chunks_exact_mut(4) {
+        let r = px[0] as f32;
+        let g = px[1] as f32;
+        let b = px[2] as f32;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        px[0] = (luma + (r - luma) * 1.34).round().clamp(0.0, 255.0) as u8;
+        px[1] = (luma + (g - luma) * 1.34).round().clamp(0.0, 255.0) as u8;
+        px[2] = (luma + (b - luma) * 1.34).round().clamp(0.0, 255.0) as u8;
+        px[3] = 255;
+    }
+
+    let radius = ((w.min(h) as f32 * 0.115).round() as usize).clamp(3, 14);
+    let mut tmp = vec![0u8; buf.len()];
+    for _ in 0..3 {
+        box_blur_horizontal(&buf, &mut tmp, w, h, radius);
+        box_blur_vertical(&tmp, &mut buf, w, h, radius);
+    }
+    (w, h, buf)
+}
+
+fn box_blur_horizontal(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize) {
+    let win = (radius * 2 + 1) as u32;
+    let half = win / 2;
+    let r_i = radius as isize;
+    let w_i = w as isize;
+
+    for y in 0..h {
+        let row = y * w;
+        let mut sr = 0u32;
+        let mut sg = 0u32;
+        let mut sb = 0u32;
+        for dx in -r_i..=r_i {
+            let sx = dx.clamp(0, w_i - 1) as usize;
+            let p = (row + sx) * 4;
+            sr += src[p] as u32;
+            sg += src[p + 1] as u32;
+            sb += src[p + 2] as u32;
+        }
+        for x in 0..w {
+            let dp = (row + x) * 4;
+            dst[dp] = ((sr + half) / win) as u8;
+            dst[dp + 1] = ((sg + half) / win) as u8;
+            dst[dp + 2] = ((sb + half) / win) as u8;
+            dst[dp + 3] = 255;
+
+            let out_x = (x as isize - r_i).clamp(0, w_i - 1) as usize;
+            let in_x = (x as isize + r_i + 1).clamp(0, w_i - 1) as usize;
+            let op = (row + out_x) * 4;
+            let ip = (row + in_x) * 4;
+            sr = sr + src[ip] as u32 - src[op] as u32;
+            sg = sg + src[ip + 1] as u32 - src[op + 1] as u32;
+            sb = sb + src[ip + 2] as u32 - src[op + 2] as u32;
+        }
+    }
+}
+
+fn box_blur_vertical(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize) {
+    let win = (radius * 2 + 1) as u32;
+    let half = win / 2;
+    let r_i = radius as isize;
+    let h_i = h as isize;
+
+    for x in 0..w {
+        let mut sr = 0u32;
+        let mut sg = 0u32;
+        let mut sb = 0u32;
+        for dy in -r_i..=r_i {
+            let sy = dy.clamp(0, h_i - 1) as usize;
+            let p = (sy * w + x) * 4;
+            sr += src[p] as u32;
+            sg += src[p + 1] as u32;
+            sb += src[p + 2] as u32;
+        }
+        for y in 0..h {
+            let dp = (y * w + x) * 4;
+            dst[dp] = ((sr + half) / win) as u8;
+            dst[dp + 1] = ((sg + half) / win) as u8;
+            dst[dp + 2] = ((sb + half) / win) as u8;
+            dst[dp + 3] = 255;
+
+            let out_y = (y as isize - r_i).clamp(0, h_i - 1) as usize;
+            let in_y = (y as isize + r_i + 1).clamp(0, h_i - 1) as usize;
+            let op = (out_y * w + x) * 4;
+            let ip = (in_y * w + x) * 4;
+            sr = sr + src[ip] as u32 - src[op] as u32;
+            sg = sg + src[ip + 1] as u32 - src[op + 1] as u32;
+            sb = sb + src[ip + 2] as u32 - src[op + 2] as u32;
+        }
+    }
 }
 
 /// Extracts `(accent_rgb, average_rgb, fluid_colors[5])` from decoded RGBA artwork using a
@@ -482,4 +623,39 @@ fn shift_rgb_warm_cool(rgb: [u8; 3], dr: i16, dg: i16, db: i16) -> [u8; 3] {
 
 pub fn color32_from_rgb(rgb: busic_core::model::RgbColor) -> Color32 {
     Color32::from_rgb(rgb.r, rgb.g, rgb.b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blurred_backdrop_smooths_sharp_edges_and_preserves_opaque_borders() {
+        let mut raw = image::RgbaImage::new(112, 112);
+        for y in 0..112 {
+            for x in 0..112 {
+                let px = if x < 56 {
+                    image::Rgba([240, 40, 40, 255])
+                } else {
+                    image::Rgba([40, 80, 240, 255])
+                };
+                raw.put_pixel(x, y, px);
+            }
+        }
+        let dyn_img = image::DynamicImage::ImageRgba8(raw);
+        let (w, h, rgba) = build_blurred_backdrop(&dyn_img);
+        assert_eq!((w, h), (112, 112));
+        assert_eq!(rgba.len(), 112 * 112 * 4);
+
+        // Seam at x = 56 should smoothly blend red & blue rather than staying a hard jump
+        let seam = (56 * w + 56) * 4;
+        assert!(rgba[seam] > 90 && rgba[seam] < 200);
+        assert!(rgba[seam + 2] > 90 && rgba[seam + 2] < 200);
+        assert_eq!(rgba[seam + 3], 255);
+
+        // Far-left edge must stay bright red (zero black border darkening)
+        let left_edge = (56 * w) * 4;
+        assert!(rgba[left_edge] > 210);
+        assert_eq!(rgba[left_edge + 3], 255);
+    }
 }

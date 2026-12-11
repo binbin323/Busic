@@ -2,12 +2,13 @@ use busic_core::model::{
     AudioTrack, PlayMode, SleepTimerOption, find_active_line_index, format_duration_ms,
 };
 use egui::{
-    Align2, Color32, CornerRadius, Id, Order, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, CornerRadius, Id, Mesh, Order, Pos2, Rect, Sense, Shape, TextureHandle, Ui,
+    UiBuilder, pos2, vec2,
 };
 
 use crate::state::{BusicState, NowPlayingPage};
 use crate::ui::components::{
-    MiniPlayerAnchor, paint_artwork_rect, paint_bold_text, paint_medium_text,
+    MiniPlayerAnchor, lerp_color, paint_artwork_rect, paint_bold_text, paint_medium_text,
     resolve_mini_player_anchor, truncate_to_width,
 };
 use crate::ui::icons::{Icon, paint_icon};
@@ -17,8 +18,8 @@ use crate::ui::motion::{
     set_spring_state, smoothstep,
 };
 use crate::ui::shapes::{
-    paint_acoustic_waveform_progress, paint_elevation_shadow, paint_fluid_mesh,
-    paint_fluid_mesh_rounded, paint_rounded_progress_wash, paint_scallop,
+    paint_acoustic_waveform_progress, paint_elevation_shadow, paint_fluid_mesh_rounded,
+    paint_rounded_progress_wash, paint_scallop,
 };
 use crate::ui::theme::{
     BusicTheme, FluidBackgroundPalette, StageColors, font_bold, font_medium, font_regular,
@@ -297,12 +298,62 @@ pub fn show_now_playing_overlay(
         ctx.request_repaint();
     }
 
-    // Continuous organic liquid advection phase (flows richly while playing, breathes calmly when paused)
-    let fluid_phase = advance_phase(
+    // Continuous gentle drift phase for the enlarged blurred cover backdrop
+    let bg_phase = advance_phase(
         ctx,
         Id::unique("m3e_np_fluid_phase"),
-        if state.playback.is_playing { 0.44 } else { 0.14 },
+        if state.playback.is_playing { 0.34 } else { 0.08 },
     );
+
+    // Resolve and smoothly crossfade the enlarged heavily-blurred album cover across track switches.
+    // IMPORTANT: Never call `ctx.request_repaint()` inside `ctx.data_mut(...)`.
+    #[derive(Clone)]
+    struct BlurredBgTransition {
+        from: Option<(TextureHandle, f32)>,
+        target: Option<(TextureHandle, f32)>,
+        start_time: f64,
+    }
+    let target_blur_art = state
+        .artwork
+        .get_or_load(
+            track.album_art_uri.as_deref(),
+            Some(track.uri.as_str()),
+            track.file_path.as_deref(),
+            ctx,
+        )
+        .map(|art| (art.blurred_texture.clone(), art.average_luma));
+    let blur_mem_id = Id::unique("m3e_np_blurred_bg_state");
+    let (blur_from, blur_target, blur_mix, blur_morphing) = ctx.data_mut(|d| {
+        let target_id = target_blur_art.as_ref().map(|(h, _)| h.id());
+        if let Some(mut tr) = d.get_temp::<BlurredBgTransition>(blur_mem_id) {
+            let cur_target_id = tr.target.as_ref().map(|(h, _)| h.id());
+            if cur_target_id != target_id {
+                tr.from = tr.target.clone();
+                tr.target = target_blur_art.clone();
+                tr.start_time = now_s;
+            }
+            let elapsed = ((now_s - tr.start_time) as f32).max(0.0);
+            let frac = (elapsed / 0.48).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - frac).powi(3);
+            if frac >= 1.0 {
+                tr.from = None;
+            }
+            let out = (tr.from.clone(), tr.target.clone(), eased, frac < 1.0);
+            d.insert_temp(blur_mem_id, tr);
+            out
+        } else {
+            let tr = BlurredBgTransition {
+                from: None,
+                target: target_blur_art.clone(),
+                start_time: now_s - 1.0,
+            };
+            d.insert_temp(blur_mem_id, tr);
+            (None, target_blur_art.clone(), 1.0, false)
+        }
+    });
+    if blur_morphing {
+        ctx.request_repaint();
+    }
 
     let gesture = ctx.data(|d| {
         d.get_temp::<DismissGestureState>(np_dismiss_gesture_id())
@@ -442,9 +493,21 @@ pub fn show_now_playing_overlay(
                 );
             }
 
-            // 1. Seamless Container Surface: Mini-Player tonal card -> Cover-Extracted Multi-Color Fluid Mesh
+            // 1. Seamless Container Surface: Mini-Player tonal card -> Enlarged Heavily-Blurred Album Cover
             if settled {
-                paint_fluid_mesh(ui.painter(), screen, &fluid_palette, fluid_phase);
+                paint_blurred_cover_backdrop(
+                    ui.painter(),
+                    screen,
+                    screen,
+                    0.0,
+                    1.0,
+                    sc.dark,
+                    &fluid_palette,
+                    bg_phase,
+                    blur_from.as_ref(),
+                    blur_target.as_ref(),
+                    blur_mix,
+                );
             } else {
                 ui.painter().rect_filled(
                     morph_rect,
@@ -473,15 +536,20 @@ pub fn show_now_playing_overlay(
                     );
                 }
 
-                // Organic multi-color cover fluid strictly bounded by `morph_r` rounded corners
-                let mesh_a = smoothstep(0.02, 0.48, t);
-                paint_fluid_mesh_rounded(
+                // Enlarged heavily-blurred album cover smoothly unveiled inside the morphing rounded sheet
+                let bg_a = smoothstep(0.02, 0.48, t);
+                paint_blurred_cover_backdrop(
                     ui.painter(),
                     morph_rect,
+                    screen,
                     morph_r,
-                    mesh_a,
+                    bg_a,
+                    sc.dark,
                     &fluid_palette,
-                    fluid_phase,
+                    bg_phase,
+                    blur_from.as_ref(),
+                    blur_target.as_ref(),
+                    blur_mix,
                 );
             }
 
@@ -1847,4 +1915,177 @@ fn paint_now_playing_more_menu(
                 }
             }
         });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_blurred_cover_backdrop(
+    painter: &egui::Painter,
+    rect: Rect,
+    screen: Rect,
+    corner_radius: f32,
+    alpha: f32,
+    dark: bool,
+    fluid_palette: &FluidBackgroundPalette,
+    phase: f32,
+    blur_from: Option<&(TextureHandle, f32)>,
+    blur_target: Option<&(TextureHandle, f32)>,
+    blur_mix: f32,
+) {
+    let a = alpha.clamp(0.0, 1.0);
+    if a <= 0.005 || rect.width() <= 1.0 || rect.height() <= 1.0 {
+        return;
+    }
+
+    if blur_from.is_none() && blur_target.is_none() {
+        paint_fluid_mesh_rounded(painter, rect, corner_radius, a, fluid_palette, phase);
+        return;
+    }
+
+    let r_u8 = corner_radius.round().clamp(0.0, 255.0) as u8;
+    let cr = CornerRadius::same(r_u8);
+    let mix = blur_mix.clamp(0.0, 1.0);
+
+    // Base backing beneath the blurred cover (or smooth fluid fallback while fading in/out of artless tracks)
+    if (blur_from.is_none() && mix < 0.995) || blur_target.is_none() {
+        paint_fluid_mesh_rounded(painter, rect, corner_radius, a, fluid_palette, phase);
+    } else {
+        painter.rect_filled(rect, cr, fluid_palette.base.gamma_multiply(a));
+    }
+
+    let paint_tex = |tex: &TextureHandle, opacity: f32| {
+        let op = opacity.clamp(0.0, 1.0);
+        if op <= 0.005 {
+            return;
+        }
+        let uv = compute_enlarged_cover_uv(tex, rect, screen, phase);
+        let tint = if op >= 0.995 {
+            Color32::WHITE
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, (op * 255.0).round() as u8)
+        };
+        painter.add(Shape::Rect(
+            egui::epaint::RectShape::filled(rect, cr, tint).with_texture(tex.id(), uv),
+        ));
+    };
+
+    if let Some((from_tex, _)) = blur_from {
+        if mix < 0.995 {
+            let from_op = if blur_target.is_some() { a } else { a * (1.0 - mix) };
+            paint_tex(from_tex, from_op);
+        }
+    }
+    if let Some((target_tex, _)) = blur_target {
+        paint_tex(target_tex, a * mix);
+    }
+
+    // Adaptive Light/Dark atmospheric readability veil scaled to actual cover luminance
+    let fallback_luma = if dark { 0.30 } else { 0.72 };
+    let from_luma = blur_from.map(|(_, l)| *l).unwrap_or(fallback_luma);
+    let target_luma = blur_target.map(|(_, l)| *l).unwrap_or(fallback_luma);
+    let cover_luma = egui::lerp(from_luma..=target_luma, mix).clamp(0.0, 1.0);
+
+    let (veil_rgb, veil_a) = if dark {
+        (
+            lerp_color(Color32::from_rgb(8, 10, 16), fluid_palette.base, 0.32),
+            egui::lerp(0.32f32..=0.58f32, cover_luma),
+        )
+    } else {
+        (
+            lerp_color(Color32::from_rgb(248, 250, 255), fluid_palette.base, 0.26),
+            egui::lerp(0.62f32..=0.34f32, cover_luma),
+        )
+    };
+    let veil_u8 = (veil_a * a * 255.0).round().clamp(0.0, 255.0) as u8;
+    if veil_u8 > 0 {
+        painter.rect_filled(
+            rect,
+            cr,
+            Color32::from_rgba_unmultiplied(veil_rgb.r(), veil_rgb.g(), veil_rgb.b(), veil_u8),
+        );
+    }
+
+    if corner_radius <= 0.5 {
+        paint_vertical_edge_scrim(painter, rect, dark, veil_rgb, a);
+    }
+}
+
+fn compute_enlarged_cover_uv(
+    tex: &TextureHandle,
+    rect: Rect,
+    screen: Rect,
+    phase: f32,
+) -> Rect {
+    const COVER_ZOOM: f32 = 1.52;
+    let [tw, th] = tex.resolution();
+    let tex_aspect = (tw.max(1) as f32) / (th.max(1) as f32);
+    let screen_w = screen.width().max(1.0);
+    let screen_h = screen.height().max(1.0);
+    let screen_aspect = screen_w / screen_h;
+
+    let (base_w, base_h) = if (tex_aspect - screen_aspect).abs() < 0.005 {
+        (1.0, 1.0)
+    } else if tex_aspect > screen_aspect {
+        ((screen_aspect / tex_aspect).clamp(0.05, 1.0), 1.0)
+    } else {
+        (1.0, (tex_aspect / screen_aspect).clamp(0.05, 1.0))
+    };
+
+    let zw = (base_w / COVER_ZOOM).clamp(0.05, 1.0);
+    let zh = (base_h / COVER_ZOOM).clamp(0.05, 1.0);
+    let max_dx = ((1.0 - zw) * 0.5).min(0.024).max(0.0);
+    let max_dy = ((1.0 - zh) * 0.5).min(0.024).max(0.0);
+    let cx = 0.5 + (phase * 0.37).sin() * max_dx;
+    let cy = 0.5 + (phase * 0.29 + 1.1).cos() * max_dy;
+    let screen_uv = Rect::from_center_size(pos2(cx, cy), vec2(zw, zh));
+
+    let fx0 = ((rect.left() - screen.left()) / screen_w).clamp(0.0, 1.0);
+    let fx1 = ((rect.right() - screen.left()) / screen_w).clamp(0.0, 1.0);
+    let fy0 = ((rect.top() - screen.top()) / screen_h).clamp(0.0, 1.0);
+    let fy1 = ((rect.bottom() - screen.top()) / screen_h).clamp(0.0, 1.0);
+
+    Rect::from_min_max(
+        pos2(
+            egui::lerp(screen_uv.left()..=screen_uv.right(), fx0),
+            egui::lerp(screen_uv.top()..=screen_uv.bottom(), fy0),
+        ),
+        pos2(
+            egui::lerp(screen_uv.left()..=screen_uv.right(), fx1),
+            egui::lerp(screen_uv.top()..=screen_uv.bottom(), fy1),
+        ),
+    )
+}
+
+fn paint_vertical_edge_scrim(
+    painter: &egui::Painter,
+    rect: Rect,
+    dark: bool,
+    tint_rgb: Color32,
+    alpha: f32,
+) {
+    let top_a = (if dark { 0.16 } else { 0.14 } * alpha * 255.0).round() as u8;
+    let bot_a = (if dark { 0.24 } else { 0.18 } * alpha * 255.0).round() as u8;
+    let c_top = Color32::from_rgba_unmultiplied(tint_rgb.r(), tint_rgb.g(), tint_rgb.b(), top_a);
+    let c_mid = Color32::from_rgba_unmultiplied(tint_rgb.r(), tint_rgb.g(), tint_rgb.b(), 0);
+    let c_bot = Color32::from_rgba_unmultiplied(tint_rgb.r(), tint_rgb.g(), tint_rgb.b(), bot_a);
+
+    let y0 = rect.top();
+    let y1 = rect.top() + rect.height() * 0.22;
+    let y2 = rect.top() + rect.height() * 0.72;
+    let y3 = rect.bottom();
+    let stops = [(y0, c_top), (y1, c_mid), (y2, c_mid), (y3, c_bot)];
+
+    let mut mesh = Mesh::default();
+    for (y, col) in stops {
+        mesh.colored_vertex(pos2(rect.left(), y), col);
+        mesh.colored_vertex(pos2(rect.right(), y), col);
+    }
+    for row in 0..3u32 {
+        let a = row * 2;
+        let b = a + 1;
+        let c = a + 2;
+        let d = a + 3;
+        mesh.add_triangle(a, b, d);
+        mesh.add_triangle(a, d, c);
+    }
+    painter.add(Shape::mesh(mesh));
 }
