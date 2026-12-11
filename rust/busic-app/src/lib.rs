@@ -147,7 +147,8 @@ impl eframe::App for BusicApp {
                     let s = egui::lerp(1.0f32..=0.952f32, smoothstep(0.0, 0.92, np_open_t));
                     let c = full.center().to_vec2();
                     let bg_tf = TSTransform::new(c * (1.0 - s), s);
-                    ui.with_visual_transform(bg_tf, |ui| {
+                    let mut host = ui.new_child(UiBuilder::new().id_salt("np_bg_host").max_rect(full));
+                    host.with_visual_transform(bg_tf, |ui| {
                         ui.set_clip_rect(bg_tf.inverse() * full);
                         render_route_with_transitions(ui, &mut self.state, &theme, now_s);
                     });
@@ -286,6 +287,41 @@ fn route_ui_salt(route: &Route, visit_id: u64) -> Id {
     base.with(visit_id)
 }
 
+/// Renders a route inside an explicit, parent-independent `Ui` scope ID (`UiBuilder::scope_id`)
+/// so its internal widgets (especially `ScrollArea` offsets) preserve identical state whether
+/// rendered idle, under a route transition `with_visual_transform`, or beneath Now Playing.
+fn render_route_in_stable_scope<R>(
+    ui: &mut Ui,
+    full_rect: Rect,
+    route_id: Id,
+    transform: Option<TSTransform>,
+    clip_rect: Option<Rect>,
+    opacity: f32,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let run_inside = |parent: &mut Ui| -> R {
+        let mut child = parent.new_child(UiBuilder::new().scope_id(route_id).max_rect(full_rect));
+        if let Some(clip) = clip_rect {
+            child.set_clip_rect(clip);
+        }
+        if opacity < 0.999 {
+            child.multiply_opacity(opacity);
+        }
+        add_contents(&mut child)
+    };
+
+    if let Some(tf) = transform {
+        let mut host = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("route_tf_host", route_id))
+                .max_rect(full_rect),
+        );
+        host.with_visual_transform(tf, run_inside).inner
+    } else {
+        run_inside(ui)
+    }
+}
+
 fn render_route_content(ui: &mut Ui, route: &Route, state: &mut BusicState, theme: &BusicTheme) {
     match route {
         Route::Root => show_root_screen(ui, state, theme),
@@ -381,12 +417,10 @@ fn render_route_with_transitions(
     else {
         let route = state.current_route().clone();
         let visit_id = state.current_route_visit_id();
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(route_ui_salt(&route, visit_id))
-                .max_rect(full_rect),
-        );
-        render_route_content(&mut child, &route, state, theme);
+        let route_id = route_ui_salt(&route, visit_id);
+        render_route_in_stable_scope(ui, full_rect, route_id, None, None, 1.0, |child| {
+            render_route_content(child, &route, state, theme);
+        });
         // Kick off the newly queued forward/back transition on the very next frame (0ms lag)
         if state.route_transition.is_some() {
             ctx.request_repaint();
@@ -417,15 +451,18 @@ fn render_route_with_transitions(
             TSTransform::from_translation(vec2(dx, 0.0))
         };
 
-        let mut bg_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(route_ui_salt(&bg_route, bg_visit_id))
-                .max_rect(full_rect),
+        let bg_id = route_ui_salt(&bg_route, bg_visit_id);
+        render_route_in_stable_scope(
+            ui,
+            full_rect,
+            bg_id,
+            Some(bg_tf),
+            Some(bg_tf.inverse() * full_rect),
+            1.0,
+            |child| {
+                render_route_content(child, &bg_route, state, theme);
+            },
         );
-        bg_ui.with_visual_transform(bg_tf, |ui| {
-            ui.set_clip_rect(bg_tf.inverse() * full_rect);
-            render_route_content(ui, &bg_route, state, theme);
-        });
 
         // Subtle Material 3 dim scrim + stray-touch blocker over receding background screen
         let scrim_max = if origin.is_some() {
@@ -547,16 +584,18 @@ fn render_container_transform_fg(
             TSTransform::new(anchor_dst.to_vec2() - anchor_src.to_vec2() * scale, scale);
         let clip_in_src = content_tf.inverse() * morph_rect;
 
-        let mut fg_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(route_ui_salt(fg_route, fg_visit_id))
-                .max_rect(full_rect),
+        let fg_id = route_ui_salt(fg_route, fg_visit_id);
+        render_route_in_stable_scope(
+            ui,
+            full_rect,
+            fg_id,
+            Some(content_tf),
+            Some(clip_in_src),
+            content_alpha.max(0.001),
+            |child| {
+                render_route_content(child, fg_route, state, theme);
+            },
         );
-        fg_ui.with_visual_transform(content_tf, |ui| {
-            ui.set_clip_rect(clip_in_src);
-            ui.multiply_opacity(content_alpha.max(0.001));
-            render_route_content(ui, fg_route, state, theme);
-        });
     }
 
     // Shared Element Hero 1: Flying cover artwork seamlessly bridging source card <-> detail header
@@ -716,16 +755,18 @@ fn render_shared_axis_fg(
 
     if alpha > 0.01 {
         let clip_in_src = fg_tf.inverse() * card_rect;
-        let mut fg_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(route_ui_salt(fg_route, fg_visit_id))
-                .max_rect(full_rect),
+        let fg_id = route_ui_salt(fg_route, fg_visit_id);
+        render_route_in_stable_scope(
+            ui,
+            full_rect,
+            fg_id,
+            Some(fg_tf),
+            Some(clip_in_src),
+            alpha,
+            |child| {
+                render_route_content(child, fg_route, state, theme);
+            },
         );
-        fg_ui.with_visual_transform(fg_tf, |ui| {
-            ui.set_clip_rect(clip_in_src);
-            ui.multiply_opacity(alpha);
-            render_route_content(ui, fg_route, state, theme);
-        });
     }
 }
 
@@ -779,5 +820,118 @@ mod tests {
             route_ui_salt(&Route::LocalMusic, 1),
             route_ui_salt(&Route::LocalMusic, 2)
         );
+    }
+
+    #[test]
+    fn scroll_offset_stays_identical_across_idle_and_visual_transform_transitions() {
+        use egui::{RawInput, ScrollArea};
+
+        let ctx = egui::Context::default();
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 800.0));
+        let root_id = route_ui_salt(&Route::Root, 0);
+
+        let render_scroll = |ui: &mut Ui, set_offset: Option<f32>| -> (Id, f32) {
+            let mut sa = ScrollArea::vertical()
+                .id_salt("home_scroll_v")
+                .auto_shrink([false, false]);
+            if let Some(y) = set_offset {
+                sa = sa.vertical_scroll_offset(y);
+            }
+            let out = sa.show(ui, |ui| {
+                ui.allocate_space(vec2(380.0, 2400.0));
+            });
+            (out.id, out.state.clamped_offset().y)
+        };
+
+        let input = RawInput {
+            screen_rect: Some(viewport),
+            ..Default::default()
+        };
+
+        // Frame 1 (Idle): scroll Root down to 420.0
+        let mut idle_result = (Id::NULL, 0.0);
+        let mut out = ctx.run_ui(input.clone(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let full = ui.max_rect();
+                idle_result = render_route_in_stable_scope(ui, full, root_id, None, None, 1.0, |c| {
+                    render_scroll(c, Some(420.0))
+                });
+            });
+        });
+        out.textures_delta.clear();
+        assert!((idle_result.1 - 420.0).abs() < 0.5);
+
+        // Frame 2 (Transition + outer Now Playing visual transform): MUST keep exact ID & 420.0 offset
+        let mut tr_result = (Id::NULL, 0.0);
+        let mut out = ctx.run_ui(input.clone(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let full = ui.max_rect();
+                let np_tf = TSTransform::new(vec2(10.0, 20.0), 0.95);
+                let bg_tf = TSTransform::new(vec2(8.0, 16.0), 0.958);
+                let mut host = ui.new_child(UiBuilder::new().id_salt("np_bg_host").max_rect(full));
+                host.with_visual_transform(np_tf, |ui| {
+                    tr_result = render_route_in_stable_scope(
+                        ui,
+                        full,
+                        root_id,
+                        Some(bg_tf),
+                        Some(bg_tf.inverse() * full),
+                        1.0,
+                        |c| render_scroll(c, None),
+                    );
+                });
+            });
+        });
+        out.textures_delta.clear();
+        assert_eq!(tr_result.0, idle_result.0);
+        assert!(
+            (tr_result.1 - 420.0).abs() < 0.5,
+            "Scroll offset jumped during transition: expected 420.0, got {}",
+            tr_result.1
+        );
+
+        // Frame 3 (Return to Idle): MUST stay at 420.0 with zero snap/jump
+        let mut settled_result = (Id::NULL, 0.0);
+        let mut out = ctx.run_ui(input.clone(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let full = ui.max_rect();
+                settled_result =
+                    render_route_in_stable_scope(ui, full, root_id, None, None, 1.0, |c| {
+                        render_scroll(c, None)
+                    });
+            });
+        });
+        out.textures_delta.clear();
+        assert_eq!(settled_result.0, idle_result.0);
+        assert!((settled_result.1 - 420.0).abs() < 0.5);
+
+        // Frame 4 (Sub-page re-entry with fresh visit_id): MUST still reset to top (0.0)
+        let sub_v1 = route_ui_salt(&Route::Settings, 1);
+        let sub_v2 = route_ui_salt(&Route::Settings, 2);
+        let mut sub1_offset = 0.0;
+        let mut out = ctx.run_ui(input.clone(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let full = ui.max_rect();
+                sub1_offset =
+                    render_route_in_stable_scope(ui, full, sub_v1, None, None, 1.0, |c| {
+                        render_scroll(c, Some(300.0)).1
+                    });
+            });
+        });
+        out.textures_delta.clear();
+        assert!((sub1_offset - 300.0).abs() < 0.5);
+
+        let mut sub2_offset = -1.0;
+        let mut out = ctx.run_ui(input, |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let full = ui.max_rect();
+                sub2_offset =
+                    render_route_in_stable_scope(ui, full, sub_v2, None, None, 1.0, |c| {
+                        render_scroll(c, None).1
+                    });
+            });
+        });
+        out.textures_delta.clear();
+        assert!(sub2_offset.abs() < 0.5);
     }
 }

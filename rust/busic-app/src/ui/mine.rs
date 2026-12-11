@@ -1,5 +1,5 @@
 use busic_core::model::{AudioTrack, palette_for_seed};
-use egui::scroll_area::ScrollBarVisibility;
+use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 use egui::{
     Align2, Color32, CornerRadius, Id, Margin, Rect, ScrollArea, Sense, Ui, pos2, vec2,
 };
@@ -88,6 +88,11 @@ pub fn show_mine_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
         .id_salt("mine_scroll_v")
         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
+        .scroll_source(if state.is_route_transitioning() {
+            ScrollSource::NONE
+        } else {
+            ScrollSource::ALL
+        })
         .show(ui, |ui| {
             ui.add_space(state.insets.top + 10.0);
             egui::Frame::new()

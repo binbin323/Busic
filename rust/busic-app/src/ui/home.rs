@@ -374,7 +374,9 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
         .id_salt("home_scroll_v")
         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
-        .scroll_source(if matches!(gesture.lock, HomeAxisLock::Horizontal(_)) {
+        .scroll_source(if state.is_route_transitioning() {
+            ScrollSource::NONE
+        } else if matches!(gesture.lock, HomeAxisLock::Horizontal(_)) {
             ScrollSource::MOUSE_WHEEL
         } else {
             ScrollSource::ALL
