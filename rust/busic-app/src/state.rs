@@ -129,7 +129,9 @@ pub struct CardRevealFade {
 #[derive(Debug, Clone)]
 pub struct RouteTransition {
     pub bg_route: Route,
+    pub bg_visit_id: u64,
     pub fg_route: Route,
+    pub fg_visit_id: u64,
     pub is_forward: bool,
     pub origin: Option<SharedElementOrigin>,
     pub start_time: Option<f64>,
@@ -316,6 +318,8 @@ pub struct BusicState {
     pub bottom_tab: BusicBottomTab,
     pub route_stack: Vec<Route>,
     pub route_origins: Vec<Option<SharedElementOrigin>>,
+    pub route_visit_ids: Vec<u64>,
+    next_route_visit_id: u64,
     pub route_transition: Option<RouteTransition>,
     pub card_reveal: Option<CardRevealFade>,
     pub settings_gear_angle: f32,
@@ -493,6 +497,8 @@ impl BusicState {
             bottom_tab: BusicBottomTab::Home,
             route_stack: vec![Route::Root],
             route_origins: vec![None],
+            route_visit_ids: vec![0],
+            next_route_visit_id: 1,
             route_transition: None,
             card_reveal: None,
             settings_gear_angle: 0.0,
@@ -663,6 +669,10 @@ impl BusicState {
         self.route_stack.last().unwrap_or(&Route::Root)
     }
 
+    pub fn current_route_visit_id(&self) -> u64 {
+        self.route_visit_ids.last().copied().unwrap_or(0)
+    }
+
     pub fn set_theme_mode(&mut self, mode: ThemeMode) {
         self.settings.theme_mode = mode;
         self.dark_mode = match mode {
@@ -792,6 +802,9 @@ impl BusicState {
             return;
         }
         let bg_route = self.current_route().clone();
+        let bg_visit_id = self.current_route_visit_id();
+        let fg_visit_id = self.next_route_visit_id;
+        self.next_route_visit_id = self.next_route_visit_id.wrapping_add(1).max(1);
         if route == Route::Settings {
             self.settings_gear_angle += std::f32::consts::FRAC_PI_2;
         }
@@ -802,9 +815,12 @@ impl BusicState {
         let duration_s = if origin.is_some() { 0.40 } else { 0.30 };
         self.route_stack.push(route.clone());
         self.route_origins.push(origin.clone());
+        self.route_visit_ids.push(fg_visit_id);
         self.route_transition = Some(RouteTransition {
             bg_route,
+            bg_visit_id,
             fg_route: route,
+            fg_visit_id,
             is_forward: true,
             origin,
             start_time: None,
@@ -820,6 +836,7 @@ impl BusicState {
         self.bottom_tab = tab;
         if self.route_stack.len() > 1 {
             let fg_route = self.current_route().clone();
+            let fg_visit_id = self.current_route_visit_id();
             if fg_route == Route::Settings {
                 self.settings_gear_angle -= std::f32::consts::PI;
             }
@@ -831,9 +848,12 @@ impl BusicState {
             let duration_s = if top_origin.is_some() { 0.32 } else { 0.26 };
             self.route_stack.truncate(1);
             self.route_origins.truncate(1);
+            self.route_visit_ids.truncate(1);
             self.route_transition = Some(RouteTransition {
                 bg_route: Route::Root,
+                bg_visit_id: 0,
                 fg_route,
+                fg_visit_id,
                 is_forward: false,
                 origin: top_origin,
                 start_time: None,
@@ -967,7 +987,9 @@ impl BusicState {
                 }
             }
             let origin = self.route_origins.pop().flatten();
+            let fg_visit_id = self.route_visit_ids.pop().unwrap_or(0);
             let bg_route = self.current_route().clone();
+            let bg_visit_id = self.current_route_visit_id();
             // If reversing an in-flight forward transition of the same pair, preserve continuity
             let (start_progress, prev_dest) = match self.route_transition.as_ref() {
                 Some(prev) if prev.is_forward && prev.fg_route == fg_route => {
@@ -978,7 +1000,9 @@ impl BusicState {
             let duration_s = if origin.is_some() { 0.36 } else { 0.30 };
             self.route_transition = Some(RouteTransition {
                 bg_route,
+                bg_visit_id,
                 fg_route,
+                fg_visit_id,
                 is_forward: false,
                 origin,
                 start_time: None,

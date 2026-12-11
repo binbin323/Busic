@@ -259,9 +259,10 @@ impl eframe::App for BusicApp {
     }
 }
 
-fn route_ui_salt(route: &Route) -> Id {
-    match route {
-        Route::Root => Id::unique("route_root"),
+fn route_ui_salt(route: &Route, visit_id: u64) -> Id {
+    let base = match route {
+        // Root preserves Home/Mine scroll & carousel offsets across sub-page visits.
+        Route::Root => return Id::unique("route_root"),
         Route::LocalMusic => Id::unique("route_local_music"),
         Route::Favorites => Id::unique("route_favorites"),
         Route::Recent => Id::unique("route_recent"),
@@ -281,7 +282,8 @@ fn route_ui_salt(route: &Route) -> Id {
         Route::NeteasePlaylistDetail(m) => Id::unique(("route_ncm_pl", m.id)),
         Route::NeteaseAlbumDetail(m) => Id::unique(("route_ncm_alb", m.id)),
         Route::QqMusicLibrary => Id::unique("route_qq_lib"),
-    }
+    };
+    base.with(visit_id)
 }
 
 fn render_route_content(ui: &mut Ui, route: &Route, state: &mut BusicState, theme: &BusicTheme) {
@@ -357,7 +359,9 @@ fn render_route_with_transitions(
             ctx.request_repaint();
             Some((
                 tr.bg_route.clone(),
+                tr.bg_visit_id,
                 tr.fg_route.clone(),
+                tr.fg_visit_id,
                 tr.is_forward,
                 tr.origin.clone(),
                 raw,
@@ -373,10 +377,15 @@ fn render_route_with_transitions(
         None
     };
 
-    let Some((bg_route, fg_route, is_forward, origin, raw)) = active_tr else {
+    let Some((bg_route, bg_visit_id, fg_route, fg_visit_id, is_forward, origin, raw)) = active_tr
+    else {
         let route = state.current_route().clone();
-        let mut child =
-            ui.new_child(UiBuilder::new().id_salt(route_ui_salt(&route)).max_rect(full_rect));
+        let visit_id = state.current_route_visit_id();
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(route_ui_salt(&route, visit_id))
+                .max_rect(full_rect),
+        );
         render_route_content(&mut child, &route, state, theme);
         // Kick off the newly queued forward/back transition on the very next frame (0ms lag)
         if state.route_transition.is_some() {
@@ -410,7 +419,7 @@ fn render_route_with_transitions(
 
         let mut bg_ui = ui.new_child(
             UiBuilder::new()
-                .id_salt(route_ui_salt(&bg_route))
+                .id_salt(route_ui_salt(&bg_route, bg_visit_id))
                 .max_rect(full_rect),
         );
         bg_ui.with_visual_transform(bg_tf, |ui| {
@@ -439,9 +448,28 @@ fn render_route_with_transitions(
 
     // 2. Foreground Screen Layer
     if let Some(orig) = origin {
-        render_container_transform_fg(ui, full_rect, &fg_route, is_forward, &orig, e, state, theme);
+        render_container_transform_fg(
+            ui,
+            full_rect,
+            &fg_route,
+            fg_visit_id,
+            is_forward,
+            &orig,
+            e,
+            state,
+            theme,
+        );
     } else {
-        render_shared_axis_fg(ui, full_rect, &fg_route, is_forward, e, state, theme);
+        render_shared_axis_fg(
+            ui,
+            full_rect,
+            &fg_route,
+            fg_visit_id,
+            is_forward,
+            e,
+            state,
+            theme,
+        );
     }
 }
 
@@ -450,6 +478,7 @@ fn render_container_transform_fg(
     ui: &mut Ui,
     full_rect: Rect,
     fg_route: &Route,
+    fg_visit_id: u64,
     is_forward: bool,
     orig: &SharedElementOrigin,
     e: f32,
@@ -520,7 +549,7 @@ fn render_container_transform_fg(
 
         let mut fg_ui = ui.new_child(
             UiBuilder::new()
-                .id_salt(route_ui_salt(fg_route))
+                .id_salt(route_ui_salt(fg_route, fg_visit_id))
                 .max_rect(full_rect),
         );
         fg_ui.with_visual_transform(content_tf, |ui| {
@@ -635,10 +664,12 @@ fn render_container_transform_fg(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_shared_axis_fg(
     ui: &mut Ui,
     full_rect: Rect,
     fg_route: &Route,
+    fg_visit_id: u64,
     is_forward: bool,
     e: f32,
     state: &mut BusicState,
@@ -687,7 +718,7 @@ fn render_shared_axis_fg(
         let clip_in_src = fg_tf.inverse() * card_rect;
         let mut fg_ui = ui.new_child(
             UiBuilder::new()
-                .id_salt(route_ui_salt(fg_route))
+                .id_salt(route_ui_salt(fg_route, fg_visit_id))
                 .max_rect(full_rect),
         );
         fg_ui.with_visual_transform(fg_tf, |ui| {
@@ -727,5 +758,26 @@ pub fn android_main(app: android_activity::AndroidApp) {
         Box::new(move |cc| Ok(Box::new(BusicApp::new(cc, platform)))),
     ) {
         log::error!("eframe android_main terminated with error: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sub_screen_ui_salts_reset_across_visits_while_root_stays_stable() {
+        assert_eq!(
+            route_ui_salt(&Route::Root, 0),
+            route_ui_salt(&Route::Root, 42)
+        );
+        assert_ne!(
+            route_ui_salt(&Route::Settings, 1),
+            route_ui_salt(&Route::Settings, 2)
+        );
+        assert_ne!(
+            route_ui_salt(&Route::LocalMusic, 1),
+            route_ui_salt(&Route::LocalMusic, 2)
+        );
     }
 }

@@ -564,7 +564,10 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
             });
 
             ui.add_space(12.0);
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt(("qq_tracks_scroll", state.qq_selected_dir_id))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
                 if let Some(dir_id) = state.qq_selected_dir_id {
                     let tracks = state
                         .qq_playlist_cache

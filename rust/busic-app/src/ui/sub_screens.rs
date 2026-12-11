@@ -113,6 +113,7 @@ pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
             }
 
             ScrollArea::vertical()
+                .id_salt(("local_music_scroll", state.library_sub_tab as u8))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     match state.library_sub_tab {
@@ -1285,7 +1286,7 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             let mut chip_query_to_run: Option<String> = None;
 
             ScrollArea::vertical()
-                .id_salt("search_results_scroll")
+                .id_salt(("search_results_scroll", state.search_tab as u8))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     match state.search_tab {
