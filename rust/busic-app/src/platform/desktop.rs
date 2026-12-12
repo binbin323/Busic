@@ -55,8 +55,8 @@ impl PlatformBridge for DesktopPlatform {
         None
     }
 
-    fn safe_insets_px(&self) -> (i32, i32, i32, i32) {
-        (0, 0, 0, 0)
+    fn safe_insets_px(&self) -> (i32, i32, i32, i32, i32) {
+        (0, 0, 0, 0, 0)
     }
 
     fn has_permission(&self, _kind: PermissionKind) -> bool {

@@ -722,8 +722,7 @@ fn render_personal_hero(
             } else if !state.qq_playlists.is_empty() {
                 state.navigate(Route::QqMusicLibrary);
             } else {
-                state.new_playlist_name.clear();
-                state.show_create_playlist_dialog = true;
+                state.open_create_playlist_dialog();
             }
         }
     }
@@ -1339,8 +1338,7 @@ fn render_user_playlists_section(
             Some(state.t("+ 新建", "+ New")),
             theme,
         ) {
-            state.new_playlist_name.clear();
-            state.show_create_playlist_dialog = true;
+            state.open_create_playlist_dialog();
         }
     });
     ui.add_space(4.0);
@@ -1418,8 +1416,7 @@ fn render_user_playlists_section(
         );
 
         if resp.clicked() {
-            state.new_playlist_name.clear();
-            state.show_create_playlist_dialog = true;
+            state.open_create_playlist_dialog();
         }
         return;
     }

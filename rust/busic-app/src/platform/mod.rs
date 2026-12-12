@@ -16,6 +16,7 @@ pub struct SafeInsets {
     pub bottom: f32,
     pub left: f32,
     pub right: f32,
+    pub ime_bottom: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +56,7 @@ pub enum PlatformEvent {
         bottom: i32,
         left: i32,
         right: i32,
+        ime_bottom: i32,
     },
 }
 
@@ -156,7 +158,7 @@ pub trait PlatformBridge: Send + Sync {
     fn system_locale_tag(&self) -> String;
     fn is_system_dark_mode(&self) -> bool;
     fn system_dynamic_palette(&self) -> Option<SystemDynamicPalette>;
-    fn safe_insets_px(&self) -> (i32, i32, i32, i32);
+    fn safe_insets_px(&self) -> (i32, i32, i32, i32, i32);
 
     fn has_permission(&self, kind: PermissionKind) -> bool;
     fn request_permission(&self, kind: PermissionKind);

@@ -33,7 +33,9 @@ use crate::platform::{
     MediaNotificationState, PermissionKind, PlatformEvent, SafeInsets, SharedPlatform,
     SystemDynamicPalette, drain_platform_events,
 };
-use crate::ui::components::{ImeFrameEvents, ime_events_id, ime_visible_id};
+use crate::ui::components::{
+    ImeFrameEvents, ime_bottom_id, ime_events_id, ime_visible_id, top_inset_id,
+};
 use crate::ui::icons::Icon;
 use crate::ui::theme::{BusicTheme, FluidBackgroundPalette};
 
@@ -376,6 +378,7 @@ pub struct BusicState {
     pub track_action_target: Option<AudioTrack>,
     pub add_to_playlist_target: Option<AudioTrack>,
     pub show_create_playlist_dialog: bool,
+    pub create_playlist_needs_autofocus: bool,
     pub new_playlist_name: String,
     pub show_add_online_source_dialog: bool,
     pub new_source_name: String,
@@ -564,6 +567,7 @@ impl BusicState {
             track_action_target: None,
             add_to_playlist_target: None,
             show_create_playlist_dialog: false,
+            create_playlist_needs_autofocus: false,
             new_playlist_name: String::new(),
             show_add_online_source_dialog: false,
             new_source_name: String::new(),
@@ -1003,7 +1007,7 @@ impl BusicState {
             return true;
         }
         if self.show_create_playlist_dialog {
-            self.show_create_playlist_dialog = false;
+            self.close_create_playlist_dialog();
             return true;
         }
         if self.show_add_online_source_dialog {
@@ -1336,19 +1340,35 @@ impl BusicState {
         self.mark_dirty();
     }
 
-    pub fn create_user_playlist(&mut self, name: String) {
+    pub fn open_create_playlist_dialog(&mut self) {
+        self.new_playlist_name.clear();
+        self.show_create_playlist_dialog = true;
+        self.create_playlist_needs_autofocus = true;
+    }
+
+    pub fn close_create_playlist_dialog(&mut self) {
+        self.show_create_playlist_dialog = false;
+        self.create_playlist_needs_autofocus = false;
+        if self.last_ime_focused || self.ime_visible {
+            self.last_ime_focused = false;
+            self.platform.set_soft_keyboard(false);
+        }
+    }
+
+    pub fn create_user_playlist(&mut self, name: String) -> Option<String> {
         let trimmed = name.trim().to_string();
         if trimmed.is_empty() {
-            return;
+            return None;
         }
         let id = format!("pl_{}", now_epoch_ms());
         self.user_playlists.push(UserPlaylist {
-            id,
+            id: id.clone(),
             name: trimmed,
             track_ids: Vec::new(),
             created_at_ms: now_epoch_ms(),
         });
         self.mark_dirty();
+        Some(id)
     }
 
     pub fn add_track_to_playlist(&mut self, playlist_id: &str, track_id: &str) {
@@ -1985,6 +2005,7 @@ impl BusicState {
                     bottom,
                     left,
                     right,
+                    ime_bottom,
                 } => {
                     let ppp = ctx.pixels_per_point().max(1.0);
                     self.insets = SafeInsets {
@@ -1992,23 +2013,30 @@ impl BusicState {
                         bottom: bottom as f32 / ppp,
                         left: left as f32 / ppp,
                         right: right as f32 / ppp,
+                        ime_bottom: ime_bottom as f32 / ppp,
                     };
+                    ctx.request_repaint();
                 }
             }
         }
 
         if self.insets.top == 0.0 && self.insets.bottom == 0.0 {
-            let (t, b, l, r) = self.platform.safe_insets_px();
-            if t > 0 || b > 0 {
+            let (t, b, l, r, ime_b) = self.platform.safe_insets_px();
+            if t > 0 || b > 0 || ime_b > 0 {
                 let ppp = ctx.pixels_per_point().max(1.0);
                 self.insets = SafeInsets {
                     top: t as f32 / ppp,
                     bottom: b as f32 / ppp,
                     left: l as f32 / ppp,
                     right: r as f32 / ppp,
+                    ime_bottom: ime_b as f32 / ppp,
                 };
             }
         }
+        ctx.data_mut(|d| {
+            d.insert_temp(ime_bottom_id(), self.insets.ime_bottom);
+            d.insert_temp(top_inset_id(), self.insets.top);
+        });
 
         let snap_ver = self.engine.snapshot_version();
         if snap_ver != self.last_playback_snapshot_ver {

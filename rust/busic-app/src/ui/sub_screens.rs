@@ -22,8 +22,8 @@ use crate::ui::components::{
     top_bar, truncate_to_width,
 };
 use crate::ui::icons::{Icon, paint_icon};
-use crate::ui::motion::{SpringSpec, animate_spring, animate_spring_from};
-use crate::ui::shapes::{paint_scallop, segmented_item_radius};
+use crate::ui::motion::{SpringSpec, animate_spring, animate_spring_from, set_spring_state};
+use crate::ui::shapes::{paint_elevation_shadow, paint_scallop, segmented_item_radius};
 use crate::ui::theme::{BusicTheme, font_medium, font_regular};
 
 pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
@@ -2590,8 +2590,7 @@ pub fn show_add_to_playlist_sheet(
             )
             .clicked()
             {
-                state.new_playlist_name.clear();
-                state.show_create_playlist_dialog = true;
+                state.open_create_playlist_dialog();
             }
             ui.add_space(12.0);
             let pls = state.user_playlists.clone();
@@ -2616,38 +2615,507 @@ pub fn show_add_to_playlist_sheet(
     }
 }
 
+const MAX_PLAYLIST_NAME_CHARS: usize = 40;
+
+#[inline]
+pub fn create_playlist_dialog_rect_id() -> Id {
+    Id::unique("m3e_create_pl_dialog_rect")
+}
+
 pub fn show_create_playlist_dialog(
     ctx: &egui::Context,
     state: &mut BusicState,
     theme: &BusicTheme,
 ) {
-    let title = state.t("新建歌单", "Create Playlist").to_string();
-    let hint = state.t("输入歌单名称…", "Playlist name…").to_string();
-    let create_lbl = state.t("创建", "Create").to_string();
-    let dismissed = modal_bottom_sheet(
-        ctx,
-        "create_playlist_sheet",
-        &title,
-        0.44,
-        theme,
-        state.insets.bottom,
-        |ui| {
-            let (_, submitted) =
-                m3e_text_field(ui, &mut state.new_playlist_name, &hint, Some(Icon::Queue), theme);
-            ui.add_space(14.0);
-            if submitted
-                || filled_pill_button(ui, &create_lbl, None, theme.primary, theme.on_primary)
-                    .clicked()
-            {
-                let name = state.new_playlist_name.clone();
-                state.create_user_playlist(name);
-                state.new_playlist_name.clear();
-                state.show_create_playlist_dialog = false;
+    let screen = ctx.content_rect();
+    let enter_id = Id::unique("m3e_create_pl_enter");
+    let height_id = Id::unique("m3e_create_pl_last_h");
+    let pos_y_id = Id::unique("m3e_create_pl_pos_y");
+    let empty_err_id = Id::unique("m3e_create_pl_empty_err");
+
+    // Compute exact visible region strictly above the soft keyboard (IME) so input & actions
+    // are never covered even on compact screens or tall keyboards with candidate strips.
+    let eff_ime_lift = if state.insets.ime_bottom > 1.0 {
+        state.insets.ime_bottom
+    } else if state.insets.bottom > 72.0 {
+        state.insets.bottom
+    } else {
+        0.0
+    };
+    let safe_top = screen.top() + state.insets.top.max(24.0) + 14.0;
+    let safe_bottom = (screen.bottom() - eff_ime_lift.max(state.insets.bottom) - 14.0)
+        .max(safe_top + 180.0);
+    let last_h = ctx.data(|d| d.get_temp::<f32>(height_id).unwrap_or(246.0));
+    let avail_h = (safe_bottom - safe_top).max(160.0);
+    let center_ratio = if eff_ime_lift > 1.0 { 0.50 } else { 0.44 };
+    let desired_cy = safe_top + avail_h * center_ratio;
+    let target_y = (desired_cy - last_h * 0.5).clamp(safe_top, (safe_bottom - last_h).max(safe_top));
+
+    if state.create_playlist_needs_autofocus {
+        set_spring_state(ctx, enter_id, 0.0, 0.0);
+        set_spring_state(ctx, pos_y_id, target_y, 0.0);
+        ctx.data_mut(|d| d.insert_temp(empty_err_id, false));
+    }
+
+    let enter_t =
+        animate_spring_from(ctx, enter_id, 0.0, 1.0, SpringSpec::FAST_SPATIAL).clamp(0.0, 1.0);
+    let scrim_alpha = (138.0 * enter_t).round() as u8;
+
+    let backdrop_id = Id::unique("create_playlist_dialog_backdrop");
+    let card_id = Id::unique("create_playlist_dialog_card");
+
+    let mut dismissed = false;
+    egui::Area::new(backdrop_id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let resp = ui.allocate_rect(screen, Sense::click());
+            ui.painter().rect_filled(
+                screen,
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, scrim_alpha),
+            );
+            if resp.clicked() {
+                dismissed = true;
             }
-        },
-    );
-    if dismissed {
-        state.show_create_playlist_dialog = false;
+        });
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, backdrop_id));
+
+    // Smoothly track vertical center while hard-clamping above keyboard on every frame
+    let anim_y = animate_spring_from(ctx, pos_y_id, target_y, target_y, SpringSpec::FAST_SPATIAL);
+    let card_y = anim_y.clamp(safe_top, (safe_bottom - last_h).max(safe_top));
+
+    let card_w = (screen.width() - 36.0).min(412.0).max(240.0);
+    let inner_w = (card_w - 40.0).max(180.0);
+    let card_x = screen.center().x - card_w * 0.5;
+    let enter_dy = (1.0 - enter_t) * 18.0;
+
+    let pending_track_title = state
+        .add_to_playlist_target
+        .as_ref()
+        .map(|t| t.title.clone());
+    let title = state.t("新建本地歌单", "New Local Playlist").to_string();
+    let subtitle = if let Some(track_title) = &pending_track_title {
+        if state.is_zh() {
+            format!("创建后将自动加入「{track_title}」")
+        } else {
+            format!("Will add \"{track_title}\" after creating")
+        }
+    } else {
+        state
+            .t("自由整理本地与收藏曲目", "Organize local & favorite tracks")
+            .to_string()
+    };
+    let hint = state.t("给歌单起个名字…", "Name your playlist…").to_string();
+    let cancel_lbl = state.t("取消", "Cancel").to_string();
+    let create_lbl = if pending_track_title.is_some() {
+        state.t("创建并添加", "Create & Add").to_string()
+    } else {
+        state.t("创建歌单", "Create").to_string()
+    };
+    let presets: [&str; 4] = if state.is_zh() {
+        ["深夜循环", "通勤路上", "学习专注", "运动燃脂"]
+    } else {
+        ["Late Night", "Commute", "Focus", "Workout"]
+    };
+
+    let mut do_create = false;
+    let mut edit_id_opt: Option<Id> = None;
+
+    let card_resp = egui::Area::new(card_id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(card_x, (card_y + enter_dy).min((safe_bottom - last_h).max(safe_top))))
+        .constrain(false)
+        .show(ctx, |ui| {
+            ui.set_width(card_w);
+            ui.set_max_width(card_w);
+            ui.multiply_opacity(enter_t);
+
+            let shadow_slot = Rect::from_min_size(ui.cursor().min, vec2(card_w, last_h));
+            paint_elevation_shadow(
+                ui.painter(),
+                shadow_slot,
+                28.0,
+                1.0 * enter_t,
+                Color32::BLACK,
+                theme.dark,
+            );
+
+            egui::Frame::new()
+                .fill(theme.surface_container_low)
+                .corner_radius(CornerRadius::same(28))
+                .stroke(Stroke::new(
+                    1.0,
+                    theme
+                        .outline_variant
+                        .gamma_multiply(if theme.dark { 0.42 } else { 0.28 }),
+                ))
+                .inner_margin(Margin::symmetric(20, 18))
+                .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.set_max_width(inner_w);
+
+                    // ===== Expressive Header (Icon Badge + Title/Subtitle + Close) =====
+                    let (hdr_r, _) = ui.allocate_exact_size(vec2(inner_w, 46.0), Sense::hover());
+                    let badge_c = pos2(hdr_r.left() + 22.0, hdr_r.center().y);
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(badge_c, vec2(44.0, 44.0)),
+                        CornerRadius::same(16),
+                        theme.primary_container,
+                    );
+                    paint_icon(
+                        ui.painter(),
+                        badge_c,
+                        20.0,
+                        Icon::Queue,
+                        theme.on_primary_container,
+                    );
+                    let plus_badge_c = pos2(badge_c.x + 15.0, badge_c.y + 15.0);
+                    ui.painter()
+                        .circle_filled(plus_badge_c, 8.5, theme.surface_container_low);
+                    ui.painter()
+                        .circle_filled(plus_badge_c, 7.0, theme.primary);
+                    paint_icon(ui.painter(), plus_badge_c, 8.5, Icon::Plus, theme.on_primary);
+
+                    let close_r = Rect::from_center_size(
+                        pos2(hdr_r.right() - 16.0, hdr_r.center().y),
+                        vec2(32.0, 32.0),
+                    );
+                    let close_resp =
+                        ui.interact(close_r, Id::unique("create_pl_close"), Sense::click());
+                    let close_sc = animate_spring(
+                        ctx,
+                        Id::unique("create_pl_close_sc"),
+                        if close_resp.is_pointer_button_down_on() {
+                            0.88
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    ui.painter().circle_filled(
+                        close_r.center(),
+                        16.0 * close_sc,
+                        theme.surface_container_high,
+                    );
+                    paint_icon(
+                        ui.painter(),
+                        close_r.center(),
+                        13.5 * close_sc,
+                        Icon::Close,
+                        theme.on_surface_variant,
+                    );
+                    if close_resp.clicked() {
+                        dismissed = true;
+                    }
+
+                    let tx = hdr_r.left() + 56.0;
+                    let tw = (close_r.left() - tx - 10.0).max(80.0);
+                    let title_s = truncate_to_width(
+                        ui.painter(),
+                        &title,
+                        crate::ui::theme::font_bold(18.0),
+                        tw,
+                    );
+                    paint_bold_text(
+                        ui.painter(),
+                        pos2(tx, hdr_r.center().y - 9.0),
+                        Align2::LEFT_CENTER,
+                        &title_s,
+                        18.0,
+                        theme.on_surface,
+                    );
+                    let sub_s = truncate_to_width(ui.painter(), &subtitle, font_regular(12.2), tw);
+                    ui.painter().text(
+                        pos2(tx, hdr_r.center().y + 10.5),
+                        Align2::LEFT_CENTER,
+                        sub_s,
+                        font_regular(12.2),
+                        theme.on_surface_variant,
+                    );
+
+                    ui.add_space(16.0);
+
+                    // ===== Elevated Pill Text Input with Auto-Focus & Max-Length Guard =====
+                    let (edit, submitted) = m3e_text_field(
+                        ui,
+                        &mut state.new_playlist_name,
+                        &hint,
+                        Some(Icon::MusicNote),
+                        theme,
+                    );
+                    edit_id_opt = Some(edit.id);
+
+                    // Clamp to MAX_PLAYLIST_NAME_CHARS Unicode characters
+                    let char_count = state.new_playlist_name.chars().count();
+                    if char_count > MAX_PLAYLIST_NAME_CHARS {
+                        state.new_playlist_name = state
+                            .new_playlist_name
+                            .chars()
+                            .take(MAX_PLAYLIST_NAME_CHARS)
+                            .collect();
+                        queue_ime_sync_text(ctx, &state.new_playlist_name);
+                    }
+
+                    if state.create_playlist_needs_autofocus {
+                        state.create_playlist_needs_autofocus = false;
+                        edit.request_focus();
+                        ctx.request_repaint();
+                    }
+
+                    let trimmed = state.new_playlist_name.trim().to_string();
+                    let char_count = state.new_playlist_name.chars().count();
+                    let is_duplicate = !trimmed.is_empty()
+                        && state
+                            .user_playlists
+                            .iter()
+                            .any(|p| p.name.trim().eq_ignore_ascii_case(&trimmed));
+                    let can_create = !trimmed.is_empty() && !is_duplicate;
+
+                    if !trimmed.is_empty() {
+                        ctx.data_mut(|d| d.insert_temp(empty_err_id, false));
+                    }
+                    let show_empty_err =
+                        ctx.data(|d| d.get_temp::<bool>(empty_err_id).unwrap_or(false));
+
+                    // ===== Inline Helper / Validation + Monospace Counter Row =====
+                    ui.add_space(4.0);
+                    let (meta_r, _) = ui.allocate_exact_size(vec2(inner_w, 18.0), Sense::hover());
+                    let (msg, msg_color) = if is_duplicate {
+                        (
+                            state.t("已存在同名本地歌单", "Playlist name already exists"),
+                            theme.error,
+                        )
+                    } else if show_empty_err && trimmed.is_empty() {
+                        (
+                            state.t("请输入歌单名称", "Please enter a playlist name"),
+                            theme.error,
+                        )
+                    } else {
+                        (
+                            state.t("快捷灵感", "Quick ideas"),
+                            theme.on_surface_variant.gamma_multiply(0.76),
+                        )
+                    };
+                    ui.painter().text(
+                        pos2(meta_r.left() + 2.0, meta_r.center().y),
+                        Align2::LEFT_CENTER,
+                        msg,
+                        font_regular(11.6),
+                        msg_color,
+                    );
+                    let cnt_color = if is_duplicate || char_count >= MAX_PLAYLIST_NAME_CHARS {
+                        theme.error
+                    } else if !trimmed.is_empty() {
+                        theme.primary
+                    } else {
+                        theme.on_surface_variant.gamma_multiply(0.68)
+                    };
+                    ui.painter().text(
+                        pos2(meta_r.right() - 2.0, meta_r.center().y),
+                        Align2::RIGHT_CENTER,
+                        format!("{char_count} / {MAX_PLAYLIST_NAME_CHARS}"),
+                        egui::FontId::monospace(11.2),
+                        cnt_color,
+                    );
+
+                    // ===== Compact Single-Row Quick-Pick Preset Chips =====
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        for (i, preset) in presets.iter().enumerate() {
+                            let active = trimmed.as_str() == *preset;
+                            let fg = if active {
+                                theme.on_secondary_container
+                            } else {
+                                theme.on_surface_variant
+                            };
+                            let bg = if active {
+                                theme.secondary_container
+                            } else {
+                                theme.surface_container_highest
+                            };
+                            let g = ui.painter().layout_no_wrap(
+                                (*preset).to_string(),
+                                font_medium(11.6),
+                                fg,
+                            );
+                            let chip_w = g.size().x + 16.0;
+                            let (cr, cresp) =
+                                ui.allocate_exact_size(vec2(chip_w, 27.0), Sense::click());
+                            let csc = animate_spring(
+                                ctx,
+                                Id::unique(("create_pl_preset_sc", i)),
+                                if cresp.is_pointer_button_down_on() {
+                                    0.93
+                                } else {
+                                    1.0
+                                },
+                                SpringSpec::FAST_SPATIAL,
+                            );
+                            let cdraw = Rect::from_center_size(cr.center(), cr.size() * csc);
+                            ui.painter()
+                                .rect_filled(cdraw, CornerRadius::same(13), bg);
+                            paint_medium_text(
+                                ui.painter(),
+                                cdraw.center(),
+                                Align2::CENTER_CENTER,
+                                preset,
+                                11.6,
+                                fg,
+                            );
+                            if cresp.clicked() {
+                                state.new_playlist_name = (*preset).to_string();
+                                ctx.data_mut(|d| d.insert_temp(empty_err_id, false));
+                                queue_ime_sync_text(ctx, preset);
+                            }
+                        }
+                    });
+
+                    ui.add_space(12.0);
+
+                    // ===== Balanced Two-Button MD3E Action Row (Cancel | Create) =====
+                    let gap = 10.0;
+                    let cancel_w = ((inner_w - gap) * 0.42).max(88.0);
+                    let create_w = (inner_w - gap - cancel_w).max(110.0);
+                    let (btn_row, _) = ui.allocate_exact_size(vec2(inner_w, 44.0), Sense::hover());
+
+                    let cancel_r = Rect::from_min_size(btn_row.min, vec2(cancel_w, 44.0));
+                    let cancel_resp =
+                        ui.interact(cancel_r, Id::unique("create_pl_cancel"), Sense::click());
+                    let cancel_sc = animate_spring(
+                        ctx,
+                        Id::unique("create_pl_cancel_sc"),
+                        if cancel_resp.is_pointer_button_down_on() {
+                            0.94
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let cancel_draw =
+                        Rect::from_center_size(cancel_r.center(), cancel_r.size() * cancel_sc);
+                    ui.painter().rect_filled(
+                        cancel_draw,
+                        CornerRadius::same(22),
+                        theme.surface_container_highest,
+                    );
+                    paint_medium_text(
+                        ui.painter(),
+                        cancel_draw.center(),
+                        Align2::CENTER_CENTER,
+                        &cancel_lbl,
+                        14.0,
+                        theme.on_surface_variant,
+                    );
+                    if cancel_resp.clicked() {
+                        dismissed = true;
+                    }
+
+                    let create_r = Rect::from_min_size(
+                        pos2(cancel_r.right() + gap, btn_row.top()),
+                        vec2(create_w, 44.0),
+                    );
+                    let create_resp =
+                        ui.interact(create_r, Id::unique("create_pl_confirm"), Sense::click());
+                    let create_sc = animate_spring(
+                        ctx,
+                        Id::unique("create_pl_confirm_sc"),
+                        if can_create && create_resp.is_pointer_button_down_on() {
+                            0.94
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let create_draw =
+                        Rect::from_center_size(create_r.center(), create_r.size() * create_sc);
+                    let (c_bg, c_fg) = if can_create {
+                        (theme.primary, theme.on_primary)
+                    } else {
+                        (
+                            theme.surface_container_high,
+                            theme.on_surface_variant.gamma_multiply(0.45),
+                        )
+                    };
+                    ui.painter()
+                        .rect_filled(create_draw, CornerRadius::same(22), c_bg);
+
+                    let lbl_g = ui.painter().layout_no_wrap(
+                        create_lbl.clone(),
+                        crate::ui::theme::font_bold(14.2),
+                        c_fg,
+                    );
+                    let total_w = 18.0 + lbl_g.size().x;
+                    let start_x = create_draw.center().x - total_w * 0.5;
+                    paint_icon(
+                        ui.painter(),
+                        pos2(start_x + 6.5, create_draw.center().y),
+                        14.5 * create_sc,
+                        Icon::Check,
+                        c_fg,
+                    );
+                    paint_bold_text(
+                        ui.painter(),
+                        pos2(start_x + 18.0, create_draw.center().y),
+                        Align2::LEFT_CENTER,
+                        &create_lbl,
+                        14.2,
+                        c_fg,
+                    );
+
+                    if submitted || create_resp.clicked() {
+                        if can_create {
+                            do_create = true;
+                        } else if trimmed.is_empty() {
+                            ctx.data_mut(|d| d.insert_temp(empty_err_id, true));
+                        }
+                    }
+                });
+        });
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, card_id));
+
+    let measured_rect = card_resp.response.rect;
+    ctx.data_mut(|d| {
+        d.insert_temp(height_id, measured_rect.height().max(200.0));
+        d.insert_temp(create_playlist_dialog_rect_id(), measured_rect);
+    });
+
+    if do_create {
+        let trimmed_name = state.new_playlist_name.trim().to_string();
+        if let Some(new_pl_id) = state.create_user_playlist(trimmed_name.clone()) {
+            if let Some(track) = state.add_to_playlist_target.take() {
+                if let Some(pl) = state.user_playlists.iter_mut().find(|p| p.id == new_pl_id) {
+                    if !pl.track_ids.iter().any(|id| id == &track.id) {
+                        pl.track_ids.push(track.id);
+                    }
+                }
+                state.mark_dirty();
+                let msg = if state.is_zh() {
+                    format!("已创建「{trimmed_name}」并加入歌曲")
+                } else {
+                    format!("Created \"{trimmed_name}\" & added track")
+                };
+                state.show_toast(msg);
+            } else {
+                let msg = if state.is_zh() {
+                    format!("已创建歌单「{trimmed_name}」")
+                } else {
+                    format!("Created playlist \"{trimmed_name}\"")
+                };
+                state.show_toast(msg);
+            }
+        }
+        state.new_playlist_name.clear();
+        if let Some(eid) = edit_id_opt {
+            ctx.memory_mut(|m| m.surrender_focus(eid));
+        }
+        state.close_create_playlist_dialog();
+    } else if dismissed {
+        if let Some(eid) = edit_id_opt {
+            ctx.memory_mut(|m| m.surrender_focus(eid));
+        }
+        state.close_create_playlist_dialog();
     }
 }
 
@@ -2697,5 +3165,79 @@ pub fn show_add_online_source_dialog(
     );
     if dismissed {
         state.show_add_online_source_dialog = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{SafeInsets, desktop::DesktopPlatform};
+    use crate::ui::components::{ime_bottom_id, top_inset_id};
+
+    #[test]
+    fn create_playlist_dialog_and_modal_sheet_stay_above_soft_keyboard() {
+        let ctx = egui::Context::default();
+        let theme = BusicTheme::for_mode(false);
+        let mut state = BusicState::new(DesktopPlatform::new());
+        state.insets = SafeInsets {
+            top: 38.0,
+            bottom: 340.0,
+            left: 0.0,
+            right: 0.0,
+            ime_bottom: 340.0,
+        };
+        state.open_create_playlist_dialog();
+
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 915.0));
+        let keyboard_top = screen.bottom() - state.insets.ime_bottom;
+
+        let mut sheet_rect = Rect::NOTHING;
+        for step in 0..4 {
+            let mut input = egui::RawInput::default();
+            input.screen_rect = Some(screen);
+            input.time = Some(step as f64 * 0.05);
+            let mut out = ctx.run_ui(input, |ui| {
+                let c = ui.ctx();
+                c.data_mut(|d| {
+                    d.insert_temp(ime_bottom_id(), state.insets.ime_bottom);
+                    d.insert_temp(top_inset_id(), state.insets.top);
+                });
+                let _ = modal_bottom_sheet(
+                    c,
+                    "test_ime_sheet",
+                    "Test",
+                    0.5,
+                    &theme,
+                    state.insets.bottom,
+                    |ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(200.0, 44.0), Sense::hover());
+                        sheet_rect = r;
+                    },
+                );
+                show_create_playlist_dialog(c, &mut state, &theme);
+            });
+            out.textures_delta.clear();
+        }
+
+        let dialog_rect = ctx
+            .data(|d| d.get_temp::<Rect>(create_playlist_dialog_rect_id()))
+            .expect("create playlist dialog should record its rendered rect");
+
+        assert!(
+            dialog_rect.bottom() <= keyboard_top,
+            "create playlist dialog bottom ({}) must stay above keyboard top ({keyboard_top})",
+            dialog_rect.bottom()
+        );
+        assert!(
+            dialog_rect.top() >= state.insets.top,
+            "create playlist dialog top ({}) must stay below status bar ({})",
+            dialog_rect.top(),
+            state.insets.top
+        );
+        assert!(
+            sheet_rect.bottom() <= keyboard_top,
+            "modal_bottom_sheet content bottom ({}) must stay above keyboard top ({keyboard_top})",
+            sheet_rect.bottom()
+        );
     }
 }

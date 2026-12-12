@@ -118,18 +118,20 @@ impl PlatformBridge for AndroidPlatform {
         }
     }
 
-    fn safe_insets_px(&self) -> (i32, i32, i32, i32) {
+    fn safe_insets_px(&self) -> (i32, i32, i32, i32, i32) {
         let Some(raw) = self.call_string_method(jni_str!("getSafeInsetsPx")) else {
-            return (0, 0, 0, 0);
+            return (0, 0, 0, 0, 0);
         };
         let parts: Vec<i32> = raw
             .split(',')
             .filter_map(|p| p.trim().parse::<i32>().ok())
             .collect();
-        if parts.len() == 4 {
-            (parts[0], parts[1], parts[2], parts[3])
+        if parts.len() >= 5 {
+            (parts[0], parts[1], parts[2], parts[3], parts[4])
+        } else if parts.len() == 4 {
+            (parts[0], parts[1], parts[2], parts[3], 0)
         } else {
-            (0, 0, 0, 0)
+            (0, 0, 0, 0, 0)
         }
     }
 
@@ -489,12 +491,14 @@ pub extern "system" fn Java_cn_bin_busic_BusicActivity_nativeOnInsetsChanged(
     bottom: jint,
     left: jint,
     right: jint,
+    ime_bottom: jint,
 ) {
     push_platform_event(PlatformEvent::InsetsChangedPx {
         top: top as i32,
         bottom: bottom as i32,
         left: left as i32,
         right: right as i32,
+        ime_bottom: ime_bottom as i32,
     });
 }
 

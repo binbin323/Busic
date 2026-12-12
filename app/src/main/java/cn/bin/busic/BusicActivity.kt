@@ -24,6 +24,7 @@ import android.util.Size
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
@@ -57,6 +58,9 @@ class BusicActivity : GameActivity() {
 
     @Volatile
     private var insetRightPx: Int = 0
+
+    @Volatile
+    private var imeBottomPx: Int = 0
 
     @Volatile
     private var lastImeText: String = ""
@@ -149,23 +153,26 @@ class BusicActivity : GameActivity() {
 
         val decor = window.decorView
         decor.setOnApplyWindowInsetsListener { v, insets ->
-            val sys = insets.getInsets(
-                WindowInsets.Type.systemBars()
-                    or WindowInsets.Type.displayCutout()
-                    or WindowInsets.Type.ime()
-            )
-            insetTopPx = sys.top
-            insetBottomPx = sys.bottom
-            insetLeftPx = sys.left
-            insetRightPx = sys.right
-            runCatching { nativeOnInsetsChanged(insetTopPx, insetBottomPx, insetLeftPx, insetRightPx) }
-            val imeVis = insets.isVisible(WindowInsets.Type.ime())
-            if (imeVis != lastImeVisible) {
-                lastImeVisible = imeVis
-                runCatching { nativeOnImeVisibilityChanged(imeVis) }
-            }
+            dispatchWindowInsets(insets, updateVisibility = true)
             v.onApplyWindowInsets(insets)
         }
+        decor.setWindowInsetsAnimationCallback(
+            object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                override fun onProgress(
+                    insets: WindowInsets,
+                    runningAnimations: MutableList<WindowInsetsAnimation>
+                ): WindowInsets {
+                    dispatchWindowInsets(insets, updateVisibility = false)
+                    return insets
+                }
+
+                override fun onEnd(animation: WindowInsetsAnimation) {
+                    decor.rootWindowInsets?.let {
+                        dispatchWindowInsets(it, updateVisibility = true)
+                    }
+                }
+            }
+        )
         decor.requestApplyInsets()
 
         onBackPressedDispatcher.addCallback(
@@ -227,8 +234,55 @@ class BusicActivity : GameActivity() {
         runCatching { nativeOnImeAction(action) }
     }
 
+    private fun dispatchWindowInsets(insets: WindowInsets, updateVisibility: Boolean) {
+        val sys = insets.getInsets(
+            WindowInsets.Type.systemBars()
+                or WindowInsets.Type.displayCutout()
+        )
+        val ime = insets.getInsets(WindowInsets.Type.ime())
+        val nextTop = sys.top
+        val nextBottom = maxOf(sys.bottom, ime.bottom)
+        val nextLeft = sys.left
+        val nextRight = sys.right
+        val nextImeBottom = ime.bottom
+        val changed = nextTop != insetTopPx ||
+            nextBottom != insetBottomPx ||
+            nextLeft != insetLeftPx ||
+            nextRight != insetRightPx ||
+            nextImeBottom != imeBottomPx
+        insetTopPx = nextTop
+        insetBottomPx = nextBottom
+        insetLeftPx = nextLeft
+        insetRightPx = nextRight
+        imeBottomPx = nextImeBottom
+        if (changed) {
+            runCatching {
+                nativeOnInsetsChanged(
+                    insetTopPx,
+                    insetBottomPx,
+                    insetLeftPx,
+                    insetRightPx,
+                    imeBottomPx
+                )
+            }
+        }
+        if (updateVisibility) {
+            val imeVis = insets.isVisible(WindowInsets.Type.ime())
+            if (imeVis != lastImeVisible) {
+                lastImeVisible = imeVis
+                runCatching { nativeOnImeVisibilityChanged(imeVis) }
+            }
+        }
+    }
+
     override fun onSoftwareKeyboardVisibilityChanged(visible: Boolean) {
         super.onSoftwareKeyboardVisibilityChanged(visible)
+        runOnUiThread {
+            window.decorView.rootWindowInsets?.let {
+                dispatchWindowInsets(it, updateVisibility = false)
+            }
+            window.decorView.requestApplyInsets()
+        }
         if (visible != lastImeVisible) {
             lastImeVisible = visible
             runCatching { nativeOnImeVisibilityChanged(visible) }
@@ -367,7 +421,7 @@ class BusicActivity : GameActivity() {
         }.getOrDefault("")
     }
 
-    fun getSafeInsetsPx(): String = "$insetTopPx,$insetBottomPx,$insetLeftPx,$insetRightPx"
+    fun getSafeInsetsPx(): String = "$insetTopPx,$insetBottomPx,$insetLeftPx,$insetRightPx,$imeBottomPx"
 
     fun setLightStatusBar(lightBg: Boolean) {
         runOnUiThread {
@@ -657,7 +711,13 @@ class BusicActivity : GameActivity() {
         private external fun nativeOnOpenNowPlaying()
 
         @JvmStatic
-        private external fun nativeOnInsetsChanged(top: Int, bottom: Int, left: Int, right: Int)
+        private external fun nativeOnInsetsChanged(
+            top: Int,
+            bottom: Int,
+            left: Int,
+            right: Int,
+            imeBottom: Int
+        )
 
         @JvmStatic
         private external fun nativeOnAppLifecycle(resumed: Boolean)

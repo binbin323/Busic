@@ -165,6 +165,14 @@ pub fn ime_visible_id() -> Id {
     Id::unique("busic_ime_visible_flag")
 }
 
+pub fn ime_bottom_id() -> Id {
+    Id::unique("busic_ime_bottom_dp")
+}
+
+pub fn top_inset_id() -> Id {
+    Id::unique("busic_top_inset_dp")
+}
+
 pub fn queue_ime_open(ctx: &egui::Context, text: &str, is_search: bool) {
     ctx.data_mut(|d| {
         d.insert_temp(
@@ -311,10 +319,14 @@ pub fn m3e_text_field(
         })
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
-            ui.set_width((avail_w - 28.0).max(80.0));
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.spacing_mut().interact_size.y = 24.0;
+            let inner_w = (avail_w - 28.0).max(80.0);
+            ui.set_width(inner_w);
+            ui.allocate_ui_with_layout(
+                vec2(inner_w, 26.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().interact_size.y = 24.0;
                 if let Some(ic) = leading_icon {
                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 22.0), Sense::hover());
                     paint_icon(
@@ -1966,13 +1978,31 @@ pub fn modal_bottom_sheet(
             }
         });
 
+    let ime_bottom = ctx.data(|d| d.get_temp::<f32>(ime_bottom_id()).unwrap_or(0.0));
+    let top_inset = ctx.data(|d| d.get_temp::<f32>(top_inset_id()).unwrap_or(0.0));
+    let ime_lift = if ime_bottom > 1.0 {
+        ime_bottom
+    } else if bottom_inset > 72.0 {
+        bottom_inset
+    } else {
+        0.0
+    };
+
     let sheet_w = screen.width().min(540.0);
     let content_w = (sheet_w - 36.0).max(160.0);
-    let sheet_max_h = (screen.height() * max_height_fraction).max(240.0);
+    let max_above_ime = (screen.height() - ime_lift - top_inset.max(16.0) - 18.0).max(180.0);
+    let sheet_max_h = (screen.height() * max_height_fraction)
+        .max(220.0)
+        .min(max_above_ime);
+    let frame_bottom_pad: i8 = if ime_lift > 1.0 {
+        16
+    } else {
+        bottom_inset.clamp(20.0, 64.0).round() as i8
+    };
 
-    egui::Area::new(sheet_id)
+    let sheet_resp = egui::Area::new(sheet_id)
         .order(Order::Foreground)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, 0.0))
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -ime_lift))
         .constrain(true)
         .show(ctx, |ui| {
             ui.set_max_width(sheet_w);
@@ -1988,7 +2018,7 @@ pub fn modal_bottom_sheet(
                     left: 18,
                     right: 18,
                     top: 10,
-                    bottom: bottom_inset.clamp(20.0, 64.0).round() as i8,
+                    bottom: frame_bottom_pad,
                 })
                 .show(ui, |ui| {
                     ui.set_width(content_w);
@@ -2029,6 +2059,14 @@ pub fn modal_bottom_sheet(
                     content(ui);
                 });
         });
+    if ime_lift > 1.0 {
+        // Paint a subtle 12dp matching apron flush under the lifted sheet to prevent
+        // any 1px dark seam against the Android keyboard edge during 120Hz IME animation.
+        let r = sheet_resp.response.rect;
+        let apron = Rect::from_min_size(pos2(r.left(), r.bottom() - 1.0), vec2(r.width(), 12.0));
+        ctx.layer_painter(egui::LayerId::new(Order::Foreground, sheet_id))
+            .rect_filled(apron, 0.0, theme.surface_container_low);
+    }
     ctx.move_to_top(egui::LayerId::new(Order::Foreground, sheet_id));
 
     dismissed
