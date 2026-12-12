@@ -12,7 +12,7 @@ use crate::ui::components::{
     resolve_mini_player_anchor, truncate_to_width,
 };
 use crate::ui::icons::{Icon, paint_icon};
-use crate::ui::lyrics_stage::show_lyrics_stage;
+use crate::ui::lyrics_stage::{lyrics_progress_bar_rect_id, show_lyrics_stage};
 use crate::ui::motion::{
     SpringSpec, advance_phase, animate_spring, animate_spring_from, lerp_rect, peek_phase,
     set_spring_state, smoothstep,
@@ -41,6 +41,147 @@ struct DismissGestureState {
     velocity_y: f32,
     /// True on the exact release frame of a dismiss drag to suppress stray button/cover clicks.
     just_released: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PageSwipeGestureState {
+    armed: bool,
+    start_pos: Pos2,
+    last_x: f32,
+    last_time: f64,
+    velocity_x: f32,
+    /// Keeps stray clicks suppressed on the new page until the swiping finger lifts.
+    suppress_until_release: bool,
+}
+
+#[inline]
+fn np_page_swipe_id() -> Id {
+    Id::unique("m3e_np_page_swipe_gesture")
+}
+
+/// Axis-locked horizontal swipe to switch smoothly between Cover and Lyrics:
+/// - Swipe left on Cover -> Lyrics
+/// - Swipe right on Lyrics -> Cover
+/// Respects Android edge-back margins, waveform/progress scrubbers, vertical scrolling, and pull-down dismiss.
+fn step_page_swipe_gesture(
+    ctx: &egui::Context,
+    screen: Rect,
+    state: &mut BusicState,
+    settled: bool,
+    dismiss_active: bool,
+) -> bool {
+    let mut sg = ctx.data(|d| {
+        d.get_temp::<PageSwipeGestureState>(np_page_swipe_id())
+            .unwrap_or_default()
+    });
+
+    let (now_s, primary_pressed, primary_down, any_released, interact_pos) = ctx.input(|i| {
+        (
+            i.time,
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+            i.pointer.any_released(),
+            i.pointer.interact_pos(),
+        )
+    });
+
+    let can_swipe = settled
+        && !dismiss_active
+        && !state.show_now_playing_menu
+        && !state.lyrics_selection_mode
+        && !state.show_queue_sheet
+        && !state.show_sleep_timer_sheet
+        && !state.show_stem_mixer_sheet
+        && !state.show_lyrics_settings_sheet
+        && !state.show_lyrics_search_sheet
+        && state.add_to_playlist_target.is_none()
+        && state.seek_drag_ms.is_none();
+
+    if !can_swipe {
+        sg.armed = false;
+    }
+
+    if sg.suppress_until_release && !primary_down {
+        sg.suppress_until_release = false;
+        ctx.data_mut(|d| d.insert_temp(np_page_swipe_id(), sg));
+        return true;
+    }
+
+    if can_swipe && !sg.suppress_until_release && primary_pressed {
+        if let Some(pos) = interact_pos {
+            let inside_safe_x = pos.x > screen.left() + 20.0 && pos.x < screen.right() - 20.0;
+            let in_wave = ctx
+                .data(|d| d.get_temp::<Rect>(np_waveform_rect_id()))
+                .is_some_and(|r| r.expand2(vec2(14.0, 22.0)).contains(pos));
+            let in_lyrics_bar = ctx
+                .data(|d| d.get_temp::<Rect>(lyrics_progress_bar_rect_id()))
+                .filter(|r| r.is_positive())
+                .is_some_and(|r| r.expand2(vec2(14.0, 22.0)).contains(pos));
+            if inside_safe_x && !in_wave && !in_lyrics_bar {
+                sg.armed = true;
+                sg.start_pos = pos;
+                sg.last_x = pos.x;
+                sg.last_time = now_s;
+                sg.velocity_x = 0.0;
+            }
+        }
+    }
+
+    let mut triggered = false;
+    if sg.armed {
+        if let Some(pos) = interact_pos {
+            let dx = pos.x - sg.start_pos.x;
+            let dy = pos.y - sg.start_pos.y;
+            let dt = (now_s - sg.last_time) as f32;
+            if dt > 0.001 && dt < 0.15 {
+                let inst_vx = (pos.x - sg.last_x) / dt;
+                sg.velocity_x = sg.velocity_x * 0.55 + inst_vx * 0.45;
+            }
+            sg.last_x = pos.x;
+            sg.last_time = now_s;
+
+            if dy.abs() > 16.0 && dy.abs() > dx.abs() * 0.85 {
+                // Vertical scroll / pull-down dominates -> yield immediately
+                sg.armed = false;
+            } else {
+                let want_lyrics = state.now_playing_page == NowPlayingPage::Cover
+                    && ((dx <= -56.0 && dx.abs() > dy.abs() * 1.45)
+                        || (any_released
+                            && dx <= -36.0
+                            && sg.velocity_x <= -220.0
+                            && dx.abs() > dy.abs() * 1.35));
+                let want_cover = state.now_playing_page == NowPlayingPage::Lyrics
+                    && ((dx >= 56.0 && dx.abs() > dy.abs() * 1.45)
+                        || (any_released
+                            && dx >= 36.0
+                            && sg.velocity_x >= 220.0
+                            && dx.abs() > dy.abs() * 1.35));
+
+                if want_lyrics {
+                    state.now_playing_page = NowPlayingPage::Lyrics;
+                    state.show_now_playing_menu = false;
+                    sg.armed = false;
+                    sg.suppress_until_release = primary_down && !any_released;
+                    triggered = true;
+                    ctx.request_repaint();
+                } else if want_cover {
+                    state.now_playing_page = NowPlayingPage::Cover;
+                    state.show_now_playing_menu = false;
+                    state.clear_lyrics_selection();
+                    sg.armed = false;
+                    sg.suppress_until_release = primary_down && !any_released;
+                    triggered = true;
+                    ctx.request_repaint();
+                }
+            }
+        }
+        if !primary_down || any_released {
+            sg.armed = false;
+        }
+    }
+
+    ctx.data_mut(|d| d.insert_temp(np_page_swipe_id(), sg));
+    triggered || sg.suppress_until_release
 }
 
 #[inline]
@@ -370,7 +511,9 @@ pub fn show_now_playing_overlay(
     );
 
     let settled = t >= 0.994 && state.show_now_playing && !gesture.dragging;
-    let interactive = t >= 0.78 && state.show_now_playing && !dragging_dismiss;
+    let page_swipe_blocking =
+        step_page_swipe_gesture(ctx, screen, state, settled, dragging_dismiss);
+    let interactive = t >= 0.78 && state.show_now_playing && !dragging_dismiss && !page_swipe_blocking;
     let morph_rect = if settled {
         screen
     } else {
@@ -717,34 +860,6 @@ pub fn show_now_playing_overlay(
 
                 if lyrics_alpha > 0.02 {
                     let row_cy = ui_top_row_y + 24.0;
-                    // Shared Mini-Cover landing target on Lyrics header (painted here only when settled)
-                    if !use_flying_art && page_t >= 0.985 {
-                        paint_hero_artwork(
-                            ui,
-                            ctx,
-                            ui_mini_hdr_rect,
-                            13.0,
-                            lyrics_alpha,
-                            &track,
-                            time_s,
-                            state,
-                        );
-                    }
-                    let back_cov_resp = ui.interact(
-                        ui_mini_hdr_rect,
-                        Id::unique("np_lyrics_back_cover"),
-                        if interactive && lyrics_alpha > 0.5 {
-                            Sense::click()
-                        } else {
-                            Sense::hover()
-                        },
-                    );
-                    if interactive && lyrics_alpha > 0.5 && back_cov_resp.clicked() {
-                        state.now_playing_page = NowPlayingPage::Cover;
-                        state.show_now_playing_menu = false;
-                        state.clear_lyrics_selection();
-                    }
-
                     // Right action trio: Favorite | More `⋯` | Dismiss `⌄`
                     let down_rect = Rect::from_center_size(
                         pos2(ui_content_rect.right() - 18.0, row_cy),
@@ -758,6 +873,57 @@ pub fn show_now_playing_overlay(
                         pos2(more_rect.left() - 24.0, row_cy),
                         vec2(36.0, 36.0),
                     );
+
+                    // Full left header cluster (mini-cover + title + artist) returns smoothly to Cover
+                    let back_cluster_rect = Rect::from_min_max(
+                        pos2(ui_mini_hdr_rect.left(), row_cy - 24.0),
+                        pos2((fav_rect.left() - 8.0).max(ui_mini_hdr_rect.right()), row_cy + 24.0),
+                    );
+                    let back_cov_resp = ui.interact(
+                        back_cluster_rect,
+                        Id::unique("np_lyrics_back_cover"),
+                        if interactive && lyrics_alpha > 0.5 {
+                            Sense::click()
+                        } else {
+                            Sense::hover()
+                        },
+                    );
+                    let back_press = animate_spring(
+                        ctx,
+                        Id::unique("np_lyrics_back_press"),
+                        if back_cov_resp.is_pointer_button_down_on() {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    )
+                    .clamp(0.0, 1.0);
+                    if back_press > 0.02 {
+                        ui.painter().rect_filled(
+                            back_cluster_rect.expand2(vec2(6.0, 2.0)),
+                            CornerRadius::same(16),
+                            sc.pill_bg.gamma_multiply(0.65 * back_press * lyrics_alpha),
+                        );
+                    }
+                    // Shared Mini-Cover landing target on Lyrics header (painted here only when settled)
+                    if !use_flying_art && page_t >= 0.985 {
+                        paint_hero_artwork(
+                            ui,
+                            ctx,
+                            ui_mini_hdr_rect,
+                            13.0,
+                            lyrics_alpha,
+                            &track,
+                            time_s,
+                            state,
+                        );
+                    }
+                    if interactive && lyrics_alpha > 0.5 && back_cov_resp.clicked() {
+                        state.now_playing_page = NowPlayingPage::Cover;
+                        state.show_now_playing_menu = false;
+                        state.clear_lyrics_selection();
+                    }
 
                     // Track title & artist right beside shared mini cover
                     let tx = ui_mini_hdr_rect.right() + 12.0;
@@ -892,13 +1058,13 @@ pub fn show_now_playing_overlay(
 
                         // Conditional Breeze Stems pill floating gracefully in top-right of cover
                         if state.stem_config.enabled {
-                            let badge = format!("✦ {}", state.stem_config.badge_label());
+                            let badge = state.stem_config.badge_label();
                             let bg_g = ui.painter().layout_no_wrap(
-                                badge.clone(),
+                                badge.to_string(),
                                 font_bold(11.8),
                                 theme.on_tertiary_container,
                             );
-                            let bw = (bg_g.size().x + 20.0).max(66.0);
+                            let bw = (bg_g.size().x + 30.0).max(68.0);
                             let br = Rect::from_min_size(
                                 pos2(ui_hero_rect.right() - bw - 12.0, ui_hero_rect.top() + 12.0),
                                 vec2(bw, 26.0),
@@ -909,10 +1075,17 @@ pub fn show_now_playing_overlay(
                                 CornerRadius::same(13),
                                 theme.tertiary_container.gamma_multiply(0.94 * cover_alpha),
                             );
+                            paint_icon(
+                                ui.painter(),
+                                pos2(br.left() + 13.0, br.center().y),
+                                12.0,
+                                Icon::Sliders,
+                                theme.on_tertiary_container.gamma_multiply(cover_alpha),
+                            );
                             paint_bold_text(
                                 ui.painter(),
-                                br.center(),
-                                Align2::CENTER_CENTER,
+                                pos2(br.left() + 23.0, br.center().y),
+                                Align2::LEFT_CENTER,
                                 &badge,
                                 11.8,
                                 theme.on_tertiary_container.gamma_multiply(cover_alpha),
@@ -1014,7 +1187,11 @@ pub fn show_now_playing_overlay(
                         pos2(ui_content_rect.left(), ui_top_row_y + 56.0 + l_glide),
                         pos2(ui_content_rect.right(), ui_content_rect.bottom() + l_glide),
                     );
-                    let mut l_ui = ui.new_child(UiBuilder::new().max_rect(lyrics_rect));
+                    let mut l_ui = ui.new_child(
+                        UiBuilder::new()
+                            .scope_id(Id::unique("np_lyrics_stage_scope"))
+                            .max_rect(lyrics_rect),
+                    );
                     l_ui.set_clip_rect(stage_clip);
                     l_ui.multiply_opacity(lyrics_alpha);
                     show_lyrics_stage(&mut l_ui, state, theme);

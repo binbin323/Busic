@@ -437,6 +437,7 @@ pub struct BusicState {
 
     // Playback & lyrics live state
     pub playback: PlaybackSnapshot,
+    last_playback_snapshot_ver: u64,
     pub seek_drag_ms: Option<i64>,
     pub stem_config: StemSeparationConfig,
     pub stem_status: StemEngineStatus,
@@ -614,6 +615,7 @@ impl BusicState {
             online_search_results: Vec::new(),
             online_search_loading: false,
             playback: PlaybackSnapshot::default(),
+            last_playback_snapshot_ver: u64::MAX,
             seek_drag_ms: None,
             stem_config: StemSeparationConfig::default(),
             stem_status: StemEngineStatus::Idle,
@@ -2008,7 +2010,13 @@ impl BusicState {
             }
         }
 
-        self.playback = self.engine.snapshot();
+        let snap_ver = self.engine.snapshot_version();
+        if snap_ver != self.last_playback_snapshot_ver {
+            self.playback = self.engine.snapshot();
+            self.last_playback_snapshot_ver = snap_ver;
+        } else {
+            self.playback.position_ms = self.engine.live_position_ms();
+        }
         self.stem_status = LiveStemController::global().status();
         let mut woke_state = false;
         for evt in self.engine.drain_events() {

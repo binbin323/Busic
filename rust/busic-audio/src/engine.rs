@@ -1,8 +1,9 @@
 use std::fs::File;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use busic_core::model::{AudioTrack, NeteaseQuality, PlayMode, QqMusicSession, TrackSource};
 use busic_core::online::netease::NeteaseClient;
@@ -81,6 +82,8 @@ enum EngineCommand {
 pub struct BusicAudioEngine {
     tx: Sender<EngineCommand>,
     snapshot: Arc<RwLock<PlaybackSnapshot>>,
+    live_position_ms: Arc<AtomicI64>,
+    snapshot_version: Arc<AtomicU64>,
     events: Arc<std::sync::Mutex<Receiver<EngineEvent>>>,
     event_waker: Arc<RwLock<Option<EventWaker>>>,
 }
@@ -95,6 +98,10 @@ impl BusicAudioEngine {
         let (evt_tx, evt_rx) = mpsc::channel();
         let snapshot = Arc::new(RwLock::new(PlaybackSnapshot::default()));
         let worker_snap = Arc::clone(&snapshot);
+        let live_position_ms = Arc::new(AtomicI64::new(0));
+        let worker_pos = Arc::clone(&live_position_ms);
+        let snapshot_version = Arc::new(AtomicU64::new(0));
+        let worker_ver = Arc::clone(&snapshot_version);
         let event_waker: Arc<RwLock<Option<EventWaker>>> = Arc::new(RwLock::new(None));
         let worker_waker = Arc::clone(&event_waker);
 
@@ -105,6 +112,8 @@ impl BusicAudioEngine {
                     cmd_rx,
                     evt_tx,
                     worker_snap,
+                    worker_pos,
+                    worker_ver,
                     worker_waker,
                     content_opener,
                     breeze_loader,
@@ -117,6 +126,8 @@ impl BusicAudioEngine {
         Self {
             tx: cmd_tx,
             snapshot,
+            live_position_ms,
+            snapshot_version,
             events: Arc::new(std::sync::Mutex::new(evt_rx)),
             event_waker,
         }
@@ -128,11 +139,24 @@ impl BusicAudioEngine {
         }
     }
 
+    #[inline]
+    pub fn live_position_ms(&self) -> i64 {
+        self.live_position_ms.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    pub fn snapshot_version(&self) -> u64 {
+        self.snapshot_version.load(Ordering::Acquire)
+    }
+
     pub fn snapshot(&self) -> PlaybackSnapshot {
-        self.snapshot
+        let mut snap = self
+            .snapshot
             .read()
             .map(|s| s.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        snap.position_ms = self.live_position_ms();
+        snap
     }
 
     pub fn drain_events(&self) -> Vec<EngineEvent> {
@@ -226,6 +250,8 @@ struct AudioWorker {
     rx: Receiver<EngineCommand>,
     evt_tx: Sender<EngineEvent>,
     snapshot: Arc<RwLock<PlaybackSnapshot>>,
+    live_position_ms: Arc<AtomicI64>,
+    snapshot_version: Arc<AtomicU64>,
     event_waker: Arc<RwLock<Option<EventWaker>>>,
     content_opener: Option<ContentOpener>,
     preferred_quality: NeteaseQuality,
@@ -253,7 +279,6 @@ struct AudioWorker {
     resampled_buf: Vec<f32>,
     pending_out: Vec<f32>,
     pending_offset: usize,
-    last_snap_update: Instant,
 }
 
 impl AudioWorker {
@@ -261,6 +286,8 @@ impl AudioWorker {
         rx: Receiver<EngineCommand>,
         evt_tx: Sender<EngineEvent>,
         snapshot: Arc<RwLock<PlaybackSnapshot>>,
+        live_position_ms: Arc<AtomicI64>,
+        snapshot_version: Arc<AtomicU64>,
         event_waker: Arc<RwLock<Option<EventWaker>>>,
         content_opener: Option<ContentOpener>,
         breeze_loader: Option<ModelBytesLoader>,
@@ -270,6 +297,8 @@ impl AudioWorker {
             rx,
             evt_tx,
             snapshot,
+            live_position_ms,
+            snapshot_version,
             event_waker,
             content_opener,
             preferred_quality: initial_quality,
@@ -295,7 +324,6 @@ impl AudioWorker {
             resampled_buf: Vec::with_capacity(16384),
             pending_out: Vec::new(),
             pending_offset: 0,
-            last_snap_update: Instant::now(),
         }
     }
 
@@ -310,9 +338,8 @@ impl AudioWorker {
 
             if self.is_playing && self.decoder.is_some() {
                 self.pump_audio();
-                if self.last_snap_update.elapsed() >= Duration::from_millis(40) {
-                    self.publish_snapshot();
-                }
+                self.live_position_ms
+                    .store(self.current_position_ms(), Ordering::Relaxed);
                 if !got_cmd {
                     std::thread::sleep(Duration::from_millis(6));
                 }
@@ -352,12 +379,12 @@ impl AudioWorker {
     }
 
     fn publish_snapshot(&mut self) {
-        self.last_snap_update = Instant::now();
         let current_track = self
             .current_index
             .and_then(|idx| self.queue.get(idx))
             .cloned();
         let pos = self.current_position_ms();
+        self.live_position_ms.store(pos, Ordering::Relaxed);
         if let Ok(mut snap) = self.snapshot.write() {
             snap.queue = self.queue.clone();
             snap.current_index = self.current_index;
@@ -370,6 +397,7 @@ impl AudioWorker {
             snap.format_badge = self.format_badge.clone();
             snap.error_message = self.error_message.clone();
         }
+        self.snapshot_version.fetch_add(1, Ordering::Release);
     }
 
     fn handle_command(&mut self, cmd: EngineCommand) {
