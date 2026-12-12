@@ -1428,11 +1428,7 @@ fn render_user_playlists_section(
 
     for (idx, pl) in pls.iter().enumerate() {
         let card_key = format!("mine_user_pl_{}", pl.id);
-        let tracks: Vec<AudioTrack> = pl
-            .track_ids
-            .iter()
-            .filter_map(|id| state.find_track_by_id(id))
-            .collect();
+        let tracks = state.resolve_playlist_tracks(pl);
         let has_tracks = !tracks.is_empty();
 
         let (slot, resp) = ui.allocate_exact_size(vec2(avail, 68.0), Sense::click());

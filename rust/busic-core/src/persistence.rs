@@ -600,8 +600,8 @@ fn serialize_persisted_state_json(data: &PersistedBusicData) -> Value {
         "neteaseHomeAlbums": data.netease_home_albums.iter().take(16).collect::<Vec<_>>(),
         "neteasePublicPicks": data.netease_public_picks.iter().take(30).collect::<Vec<_>>(),
         "neteasePlaylistTracks": playlist_tracks_map,
-        "neteaseCachedTracks": data.netease_cached_tracks.iter().take(150).collect::<Vec<_>>(),
-        "qqMusicCachedTracks": data.qq_music_cached_tracks.iter().take(50).collect::<Vec<_>>(),
+        "neteaseCachedTracks": data.netease_cached_tracks.iter().take(1000).collect::<Vec<_>>(),
+        "qqMusicCachedTracks": data.qq_music_cached_tracks.iter().take(1000).collect::<Vec<_>>(),
         "neteaseLibraryTracks": data.netease_library_tracks.iter().take(250).collect::<Vec<_>>(),
         "lyricOffsetsMs": lyric_offsets_map,
         "manualLyricBindings": bindings_map,
@@ -719,5 +719,51 @@ mod tests {
         };
         assert_eq!(by_id_fallback.current_track().unwrap().id, "track_2");
         assert!(PersistedPlaybackState::default().current_track().is_none());
+    }
+
+    #[test]
+    fn user_playlist_round_trips_mixed_cloud_tracks_and_legacy_json() {
+        let dir = std::env::temp_dir().join(format!(
+            "busic_persist_pl_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = BusicPersistence::new(&dir);
+
+        let ncm_track = fake_track(1, TrackSource::Netease);
+        let qq_track = fake_track(2, TrackSource::QqMusic);
+        let pl = UserPlaylist {
+            id: "pl_mix".to_string(),
+            name: "Mixed".to_string(),
+            track_ids: vec![qq_track.id.clone(), ncm_track.id.clone()],
+            tracks: vec![qq_track.clone(), ncm_track.clone()],
+            created_at_ms: 42,
+        };
+        let data = PersistedBusicData {
+            playlists: vec![pl],
+            netease_cached_tracks: vec![ncm_track.clone()],
+            qq_music_cached_tracks: vec![qq_track.clone()],
+            ..Default::default()
+        };
+        store.save(&data).expect("save should succeed");
+
+        let loaded = store.load();
+        assert_eq!(loaded.playlists.len(), 1);
+        assert_eq!(loaded.playlists[0].track_ids.len(), 2);
+        assert_eq!(loaded.playlists[0].tracks.len(), 2);
+        assert_eq!(loaded.playlists[0].tracks[0].source, TrackSource::QqMusic);
+        assert_eq!(loaded.playlists[0].tracks[1].source, TrackSource::Netease);
+        assert_eq!(loaded.netease_cached_tracks.len(), 1);
+        assert_eq!(loaded.qq_music_cached_tracks.len(), 1);
+
+        // Legacy playlist JSON without `tracks` field must still deserialize cleanly
+        let legacy: UserPlaylist = serde_json::from_str(
+            r#"{"id":"pl_old","name":"Old","trackIds":["qq_abc","ncm_123"],"createdAtMs":1}"#,
+        )
+        .expect("legacy UserPlaylist must deserialize");
+        assert_eq!(legacy.track_ids, vec!["qq_abc", "ncm_123"]);
+        assert!(legacy.tracks.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

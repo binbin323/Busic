@@ -500,6 +500,28 @@ pub fn search_songs(query: &str, limit: usize) -> Result<Vec<AudioTrack>, String
     Ok(tracks)
 }
 
+/// Fetches full metadata for a single QQ Music track by its `songmid` (used to self-heal
+/// legacy playlist/favorite IDs that were persisted before track snapshots were stored).
+pub fn fetch_song_by_mid(
+    song_mid: &str,
+    session: Option<&QqMusicSession>,
+) -> Result<Option<AudioTrack>, String> {
+    if !re_music_id().is_match(song_mid) {
+        return Ok(None);
+    }
+    let result = music_request(
+        session.map(|s| s.method),
+        "music.pf_song_detail_svr",
+        "get_song_detail_yqq",
+        json!({ "song_mid": song_mid }),
+        session.map(|s| s.account.id.as_str()).unwrap_or("0"),
+        session.map(|s| s.music_key.as_str()),
+        false,
+    )?;
+    let node = result.get("track_info").unwrap_or(&result);
+    Ok(parse_song(node))
+}
+
 pub fn resolve_song_url(uri_str: &str, session: Option<&QqMusicSession>) -> Result<Option<String>, String> {
     let parsed = Url::parse(uri_str).map_err(|e| e.to_string())?;
     let mid = parsed

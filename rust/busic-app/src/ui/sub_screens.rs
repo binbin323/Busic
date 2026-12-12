@@ -621,11 +621,11 @@ pub fn show_user_playlist_detail(
         state.go_back();
         return;
     };
-    let tracks: Vec<AudioTrack> = pl
-        .track_ids
-        .iter()
-        .filter_map(|id| state.find_track_by_id(id))
-        .collect();
+    let tracks = state.resolve_playlist_tracks(&pl);
+    let is_hydrating = state.is_playlist_hydrating(&pl);
+    if tracks.len() < pl.track_ids.len() && !is_hydrating {
+        state.hydrate_missing_cloud_tracks();
+    }
     let bottom_pad = state.insets.bottom + 106.0;
     egui::Frame::new()
         .inner_margin(Margin {
@@ -669,6 +669,17 @@ pub fn show_user_playlist_detail(
                     }
                     ui.add_space(12.0);
                     render_segmented_tracks(ui, &tracks, state, theme);
+                } else if is_hydrating || state.is_playlist_hydrating(&pl) {
+                    card_frame(theme, 24).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(state.t(
+                                "正在加载歌单曲目…",
+                                "Loading playlist tracks…",
+                            ))
+                            .color(theme.on_surface_variant),
+                        );
+                    });
                 } else {
                     card_frame(theme, 24).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -2604,7 +2615,7 @@ pub fn show_add_to_playlist_sheet(
                     &format!("{} ({})", pl.name, pl.track_ids.len()),
                     theme,
                 ) {
-                    state.add_track_to_playlist(&pl.id, &track.id);
+                    state.add_track_to_playlist(&pl.id, &track);
                     state.add_to_playlist_target = None;
                 }
             }
@@ -3085,12 +3096,7 @@ pub fn show_create_playlist_dialog(
         let trimmed_name = state.new_playlist_name.trim().to_string();
         if let Some(new_pl_id) = state.create_user_playlist(trimmed_name.clone()) {
             if let Some(track) = state.add_to_playlist_target.take() {
-                if let Some(pl) = state.user_playlists.iter_mut().find(|p| p.id == new_pl_id) {
-                    if !pl.track_ids.iter().any(|id| id == &track.id) {
-                        pl.track_ids.push(track.id);
-                    }
-                }
-                state.mark_dirty();
+                state.add_track_to_playlist_silent(&new_pl_id, &track);
                 let msg = if state.is_zh() {
                     format!("已创建「{trimmed_name}」并加入歌曲")
                 } else {

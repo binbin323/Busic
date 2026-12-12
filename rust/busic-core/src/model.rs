@@ -496,6 +496,10 @@ pub struct UserPlaylist {
     pub name: String,
     #[serde(default)]
     pub track_ids: Vec<String>,
+    /// Embedded track snapshots so cloud/search tracks remain resolvable across restarts
+    /// even when transient search results or cloud playlist caches are cleared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<AudioTrack>,
     #[serde(default)]
     pub created_at_ms: i64,
 }

@@ -241,6 +241,10 @@ pub enum WorkerEvent {
         lyrics: Option<ParsedLyrics>,
     },
     LyricsSearchDone(Vec<AudioTrack>),
+    TracksHydrated {
+        requested_ids: Vec<String>,
+        tracks: Vec<AudioTrack>,
+    },
     Toast(String),
 }
 
@@ -399,6 +403,11 @@ pub struct BusicState {
     pub favorite_ids: HashSet<String>,
     pub recent_track_ids: Vec<String>,
     pub user_playlists: Vec<UserPlaylist>,
+    /// Persistent metadata catalog for cloud/search/user-referenced tracks (survives restarts
+    /// and transient search/queue replacements so mixed local + cloud playlists never go empty).
+    pub cached_tracks: HashMap<String, AudioTrack>,
+    /// Track IDs currently being hydrated from cloud APIs (e.g. legacy playlists with IDs only).
+    pub hydrating_track_ids: HashSet<String>,
     pub settings: PlaybackSettings,
     pub library_sub_tab: LibrarySubTab,
     pub track_sort: TrackSortOrder,
@@ -509,7 +518,27 @@ impl BusicState {
         engine.set_play_mode(persisted.play_mode);
         engine.set_qq_session(qq_session.clone());
 
+        let mut cached_tracks: HashMap<String, AudioTrack> = HashMap::new();
+        for t in persisted
+            .netease_cached_tracks
+            .into_iter()
+            .chain(persisted.qq_music_cached_tracks.into_iter())
+            .chain(persisted.netease_library_tracks.into_iter())
+            .chain(persisted.netease_public_picks.into_iter())
+        {
+            cached_tracks.insert(t.id.clone(), t);
+        }
+        for pl in &persisted.playlists {
+            for t in &pl.tracks {
+                cached_tracks.insert(t.id.clone(), t.clone());
+            }
+        }
         if let Some(pb) = persisted_playback {
+            for t in &pb.queue {
+                if t.source != TrackSource::Local {
+                    cached_tracks.entry(t.id.clone()).or_insert_with(|| t.clone());
+                }
+            }
             if !pb.queue.is_empty() {
                 let idx = (pb.current_index.max(0) as usize).min(pb.queue.len() - 1);
                 let dur = pb.queue[idx].duration_ms;
@@ -586,6 +615,8 @@ impl BusicState {
             favorite_ids: persisted.favorite_track_ids,
             recent_track_ids: persisted.recent_track_ids,
             user_playlists: persisted.playlists,
+            cached_tracks,
+            hydrating_track_ids: HashSet::new(),
             settings: persisted.settings,
             library_sub_tab: LibrarySubTab::Songs,
             track_sort: TrackSortOrder::Default,
@@ -652,6 +683,7 @@ impl BusicState {
         if state.qq_session.is_some() {
             state.refresh_qq_playlists();
         }
+        state.hydrate_missing_cloud_tracks();
         state
     }
 
@@ -1092,6 +1124,10 @@ impl BusicState {
         all
     }
 
+    pub fn remember_track(&mut self, track: &AudioTrack) {
+        self.cached_tracks.insert(track.id.clone(), track.clone());
+    }
+
     pub fn find_track_by_id(&self, id: &str) -> Option<AudioTrack> {
         if let Some(t) = self.local_tracks.iter().find(|t| t.id == id) {
             return Some(t.clone());
@@ -1109,15 +1145,129 @@ impl BusicState {
                 return Some(t.clone());
             }
         }
+        for tracks in self.netease_album_cache.values() {
+            if let Some(t) = tracks.iter().find(|t| t.id == id) {
+                return Some(t.clone());
+            }
+        }
         for tracks in self.qq_playlist_cache.values() {
             if let Some(t) = tracks.iter().find(|t| t.id == id) {
                 return Some(t.clone());
             }
         }
+        if let Some(t) = self.online_search_results.iter().find(|t| t.id == id) {
+            return Some(t.clone());
+        }
+        if let Some(t) = self.playback.current_track.as_ref()
+            && t.id == id
+        {
+            return Some(t.clone());
+        }
         if let Some(t) = self.playback.queue.iter().find(|t| t.id == id) {
             return Some(t.clone());
         }
+        if let Some(t) = self.cached_tracks.get(id) {
+            return Some(t.clone());
+        }
+        for pl in &self.user_playlists {
+            if let Some(t) = pl.tracks.iter().find(|t| t.id == id) {
+                return Some(t.clone());
+            }
+        }
         None
+    }
+
+    pub fn resolve_playlist_tracks(&self, pl: &UserPlaylist) -> Vec<AudioTrack> {
+        let mut out = Vec::with_capacity(pl.track_ids.len());
+        let mut seen = HashSet::with_capacity(pl.track_ids.len());
+        for id in &pl.track_ids {
+            if !seen.insert(id.as_str()) {
+                continue;
+            }
+            if let Some(t) = self
+                .find_track_by_id(id)
+                .or_else(|| pl.tracks.iter().find(|t| t.id == *id).cloned())
+            {
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    pub fn is_playlist_hydrating(&self, pl: &UserPlaylist) -> bool {
+        pl.track_ids
+            .iter()
+            .any(|id| self.hydrating_track_ids.contains(id))
+    }
+
+    pub fn hydrate_missing_cloud_tracks(&mut self) {
+        let mut missing: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut consider = |id: &str, state_ref: &Self| {
+            if !state_ref.hydrating_track_ids.contains(id)
+                && state_ref.find_track_by_id(id).is_none()
+                && seen.insert(id.to_string())
+            {
+                missing.push(id.to_string());
+            }
+        };
+        for pl in &self.user_playlists {
+            for id in &pl.track_ids {
+                consider(id, self);
+            }
+        }
+        for id in &self.favorite_ids {
+            consider(id, self);
+        }
+        for id in &self.recent_track_ids {
+            consider(id, self);
+        }
+        if missing.is_empty() {
+            return;
+        }
+
+        let mut ncm_ids: Vec<i64> = Vec::new();
+        let mut qq_mids: Vec<String> = Vec::new();
+        let mut requested_ids: Vec<String> = Vec::new();
+        for id in missing {
+            if let Some(num) = id.strip_prefix("ncm_").and_then(|s| s.parse::<i64>().ok())
+                && num > 0
+            {
+                ncm_ids.push(num);
+                requested_ids.push(id);
+            } else if let Some(mid) = id.strip_prefix("qq_").filter(|s| !s.is_empty()) {
+                qq_mids.push(mid.to_string());
+                requested_ids.push(id);
+            }
+        }
+        if requested_ids.is_empty() {
+            return;
+        }
+        for id in &requested_ids {
+            self.hydrating_track_ids.insert(id.clone());
+        }
+
+        let tx = self.tx.clone();
+        let qq_session = self.qq_session.clone();
+        std::thread::spawn(move || {
+            let mut hydrated = Vec::new();
+            if !ncm_ids.is_empty() {
+                let client = NeteaseClient::global();
+                client.ensure_anonymous_session();
+                if let Ok(list) = client.fetch_songs_by_ids(&ncm_ids, "NetEase", "netease_saved") {
+                    hydrated.extend(list);
+                }
+            }
+            for mid in &qq_mids {
+                if let Ok(Some(track)) = qqmusic::fetch_song_by_mid(mid, qq_session.as_ref()) {
+                    hydrated.push(track);
+                }
+            }
+            let _ = tx.send(WorkerEvent::TracksHydrated {
+                requested_ids,
+                tracks: hydrated,
+            });
+        });
     }
 
     pub fn filtered_local_tracks(&self) -> Vec<AudioTrack> {
@@ -1261,6 +1411,7 @@ impl BusicState {
     // ===== Actions =====
 
     pub fn play_track(&mut self, track: AudioTrack, queue: Vec<AudioTrack>) {
+        self.remember_track(&track);
         self.record_recent(&track.id);
         self.engine.play_track(track.clone(), queue);
         self.ensure_lyrics_for_track(&track, false);
@@ -1284,6 +1435,7 @@ impl BusicState {
     pub fn toggle_favorite(&mut self, track: &AudioTrack) {
         let now_fav = !self.is_track_favorited(track);
         if now_fav {
+            self.remember_track(track);
             self.favorite_ids.insert(track.id.clone());
         } else {
             self.favorite_ids.remove(&track.id);
@@ -1365,22 +1517,46 @@ impl BusicState {
             id: id.clone(),
             name: trimmed,
             track_ids: Vec::new(),
+            tracks: Vec::new(),
             created_at_ms: now_epoch_ms(),
         });
         self.mark_dirty();
         Some(id)
     }
 
-    pub fn add_track_to_playlist(&mut self, playlist_id: &str, track_id: &str) {
+    pub fn add_track_to_playlist(&mut self, playlist_id: &str, track: &AudioTrack) {
+        self.add_track_to_playlist_inner(playlist_id, track, true);
+    }
+
+    pub fn add_track_to_playlist_silent(&mut self, playlist_id: &str, track: &AudioTrack) {
+        self.add_track_to_playlist_inner(playlist_id, track, false);
+    }
+
+    fn add_track_to_playlist_inner(
+        &mut self,
+        playlist_id: &str,
+        track: &AudioTrack,
+        show_toast: bool,
+    ) {
+        self.remember_track(track);
         let mut added_name: Option<String> = None;
+        let mut updated_snapshot = false;
         if let Some(pl) = self.user_playlists.iter_mut().find(|p| p.id == playlist_id) {
-            if !pl.track_ids.iter().any(|id| id == track_id) {
-                pl.track_ids.push(track_id.to_string());
+            if !pl.track_ids.iter().any(|id| id == &track.id) {
+                pl.track_ids.push(track.id.clone());
                 added_name = Some(pl.name.clone());
             }
+            if let Some(existing) = pl.tracks.iter_mut().find(|t| t.id == track.id) {
+                *existing = track.clone();
+            } else {
+                pl.tracks.push(track.clone());
+                updated_snapshot = true;
+            }
         }
-        if let Some(name) = added_name {
+        if added_name.is_some() || updated_snapshot {
             self.mark_dirty();
+        }
+        if show_toast && let Some(name) = added_name {
             let msg = format!("{} {name}", self.t("已添加到", "Added to"));
             self.show_toast(msg);
         }
@@ -1440,14 +1616,58 @@ impl BusicState {
     }
 
     pub fn flush_persistence(&mut self) {
+        // Ensure every playlist carries resolved AudioTrack snapshots before persisting
+        let mut persisted_playlists = self.user_playlists.clone();
+        for pl in &mut persisted_playlists {
+            let resolved = self.resolve_playlist_tracks(pl);
+            if !resolved.is_empty() {
+                pl.tracks = resolved;
+            }
+        }
+        self.user_playlists = persisted_playlists.clone();
+
         let mut online_tracks = Vec::new();
         for tracks in self.online_source_tracks.values() {
             online_tracks.extend(tracks.iter().cloned());
         }
+
+        // Persist referenced & cached cloud tracks (prioritizing playlists, favorites, recents)
+        let mut netease_cached_tracks = Vec::new();
+        let mut qq_music_cached_tracks = Vec::new();
+        let mut seen_cloud: HashSet<String> = HashSet::new();
+        let mut push_cloud = |t: AudioTrack| {
+            if !seen_cloud.insert(t.id.clone()) {
+                return;
+            }
+            match t.source {
+                TrackSource::Netease => netease_cached_tracks.push(t),
+                TrackSource::QqMusic => qq_music_cached_tracks.push(t),
+                _ => {}
+            }
+        };
+        for pl in &persisted_playlists {
+            for t in &pl.tracks {
+                push_cloud(t.clone());
+            }
+        }
+        for id in &self.favorite_ids {
+            if let Some(t) = self.find_track_by_id(id) {
+                push_cloud(t);
+            }
+        }
+        for id in &self.recent_track_ids {
+            if let Some(t) = self.find_track_by_id(id) {
+                push_cloud(t);
+            }
+        }
+        for t in self.cached_tracks.values() {
+            push_cloud(t.clone());
+        }
+
         let data = PersistedBusicData {
             favorite_track_ids: self.favorite_ids.clone(),
             recent_track_ids: self.recent_track_ids.clone(),
-            playlists: self.user_playlists.clone(),
+            playlists: persisted_playlists,
             online_sources: self.online_sources.clone(),
             online_tracks,
             play_mode: self.playback.play_mode,
@@ -1463,8 +1683,8 @@ impl BusicState {
             netease_home_albums: self.netease_home_albums.clone(),
             netease_public_picks: Vec::new(),
             netease_playlist_tracks: self.netease_playlist_cache.clone(),
-            netease_cached_tracks: Vec::new(),
-            qq_music_cached_tracks: Vec::new(),
+            netease_cached_tracks,
+            qq_music_cached_tracks,
             netease_library_tracks: Vec::new(),
             lyric_offsets_ms: self.lyric_offsets_ms.clone(),
             manual_lyric_bindings: self.manual_lyric_bindings.clone(),
@@ -2412,6 +2632,27 @@ impl BusicState {
                 self.lyrics_search_results = list;
                 self.lyrics_search_loading = false;
             }
+            WorkerEvent::TracksHydrated {
+                requested_ids,
+                tracks,
+            } => {
+                for id in requested_ids {
+                    self.hydrating_track_ids.remove(&id);
+                }
+                if !tracks.is_empty() {
+                    for t in tracks {
+                        self.cached_tracks.insert(t.id.clone(), t.clone());
+                        for pl in &mut self.user_playlists {
+                            if pl.track_ids.iter().any(|id| id == &t.id)
+                                && !pl.tracks.iter().any(|ex| ex.id == t.id)
+                            {
+                                pl.tracks.push(t.clone());
+                            }
+                        }
+                    }
+                    self.mark_dirty();
+                }
+            }
             WorkerEvent::Toast(msg) => {
                 self.show_toast(msg);
             }
@@ -2519,5 +2760,75 @@ mod tests {
         drop(rx);
         assert!(tx.send(WorkerEvent::Toast("dropped".to_string())).is_err());
         assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn user_playlist_resolves_mixed_cloud_tracks_after_clearing_transient_caches() {
+        let mut state = BusicState::new(crate::platform::desktop::DesktopPlatform::new());
+        let pl_id = state
+            .create_user_playlist("Mixed Cloud".to_string())
+            .expect("playlist created");
+
+        let qq_track = AudioTrack {
+            id: "qq_004P4xu52GNjxQ".to_string(),
+            title: "QQ Song".to_string(),
+            artist: "Artist A".to_string(),
+            album: "Album A".to_string(),
+            uri: "qqmusic://song/004P4xu52GNjxQ".to_string(),
+            album_art_uri: None,
+            duration_ms: 210_000,
+            folder_name: String::new(),
+            folder_path: String::new(),
+            format_badge: "QQ".to_string(),
+            is_lossless: false,
+            is_hi_res: false,
+            source: TrackSource::QqMusic,
+            source_id: Some("1001".to_string()),
+            netease_song_id: None,
+            date_added_sec: 0,
+            file_path: None,
+        };
+        let ncm_track = AudioTrack {
+            id: "ncm_3472184904".to_string(),
+            title: "Cloud Song".to_string(),
+            artist: "Artist B".to_string(),
+            album: "Album B".to_string(),
+            uri: "netease://song/3472184904".to_string(),
+            album_art_uri: None,
+            duration_ms: 195_000,
+            folder_name: String::new(),
+            folder_path: String::new(),
+            format_badge: "NCM".to_string(),
+            is_lossless: false,
+            is_hi_res: false,
+            source: TrackSource::Netease,
+            source_id: Some("netease".to_string()),
+            netease_song_id: Some(3472184904),
+            date_added_sec: 0,
+            file_path: None,
+        };
+
+        state.add_track_to_playlist(&pl_id, &qq_track);
+        state.add_track_to_playlist(&pl_id, &ncm_track);
+
+        // Simulate clearing all transient search / cloud caches and playback queue
+        state.online_search_results.clear();
+        state.netease_playlist_cache.clear();
+        state.netease_album_cache.clear();
+        state.qq_playlist_cache.clear();
+        state.playback.queue.clear();
+
+        let pl = state
+            .user_playlists
+            .iter()
+            .find(|p| p.id == pl_id)
+            .cloned()
+            .expect("playlist exists");
+        let resolved = state.resolve_playlist_tracks(&pl);
+        assert_eq!(resolved.len(), 2);
+        assert_eq!(resolved[0].id, "qq_004P4xu52GNjxQ");
+        assert_eq!(resolved[1].id, "ncm_3472184904");
+        assert_eq!(resolved[0].source, TrackSource::QqMusic);
+        assert_eq!(resolved[1].source, TrackSource::Netease);
     }
 }
