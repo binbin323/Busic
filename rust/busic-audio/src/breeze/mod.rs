@@ -277,7 +277,11 @@ impl BreezeStemProcessor {
         rate: usize,
         config: StemSeparationConfig,
     ) {
-        let target_vocal = if config.enabled { config.vocal_gain } else { 1.0 };
+        let target_vocal = if config.enabled {
+            config.vocal_gain
+        } else {
+            1.0
+        };
         let target_acc = if config.enabled {
             config.accompaniment_gain
         } else {
@@ -288,7 +292,8 @@ impl BreezeStemProcessor {
         out.reserve(block.written * 2);
 
         for frame in 0..block.written {
-            self.vocal_gain += (target_vocal - self.vocal_gain).clamp(-self.fade_step, self.fade_step);
+            self.vocal_gain +=
+                (target_vocal - self.vocal_gain).clamp(-self.fade_step, self.fade_step);
             self.accompaniment_gain +=
                 (target_acc - self.accompaniment_gain).clamp(-self.fade_step, self.fade_step);
             let vocal_weight = self.vocal_gain - self.accompaniment_gain;

@@ -363,12 +363,7 @@ impl PlatformBridge for AndroidPlatform {
 
     fn notify_first_frame_presented(&self) {
         let _ = self.with_activity(|env, act| {
-            env.call_method(
-                act,
-                jni_str!("onFirstFramePresented"),
-                jni_sig!("()V"),
-                &[],
-            )?;
+            env.call_method(act, jni_str!("onFirstFramePresented"), jni_sig!("()V"), &[])?;
             Ok(())
         });
     }
@@ -405,12 +400,7 @@ impl PlatformBridge for AndroidPlatform {
 
     fn stop_media_notification(&self) {
         let _ = self.with_activity(|env, act| {
-            env.call_method(
-                act,
-                jni_str!("stopMediaNotification"),
-                jni_sig!("()V"),
-                &[],
-            )?;
+            env.call_method(act, jni_str!("stopMediaNotification"), jni_sig!("()V"), &[])?;
             Ok(())
         });
     }

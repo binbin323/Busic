@@ -216,21 +216,25 @@ impl BusicPersistence {
             let _ = fs::remove_file(&self.playback_file);
             return Ok(());
         }
-        let raw_idx = if state.current_index >= 0 && (state.current_index as usize) < state.queue.len() {
-            state.current_index
-        } else if let Some(id) = state.current_track_id.as_deref() {
-            state
-                .queue
-                .iter()
-                .position(|t| t.id == id)
-                .map(|i| i as isize)
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let raw_idx =
+            if state.current_index >= 0 && (state.current_index as usize) < state.queue.len() {
+                state.current_index
+            } else if let Some(id) = state.current_track_id.as_deref() {
+                state
+                    .queue
+                    .iter()
+                    .position(|t| t.id == id)
+                    .map(|i| i as isize)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
         let (sliced_queue, sliced_index) =
             slice_queue_around_current(&state.queue, raw_idx, MAX_PERSISTED_QUEUE_SIZE);
-        if sliced_queue.is_empty() || sliced_index < 0 || (sliced_index as usize) >= sliced_queue.len() {
+        if sliced_queue.is_empty()
+            || sliced_index < 0
+            || (sliced_index as usize) >= sliced_queue.len()
+        {
             let _ = fs::remove_file(&self.playback_file);
             return Ok(());
         }
@@ -376,11 +380,17 @@ fn parse_persisted_state_json(root: &Value) -> PersistedBusicData {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
 
-    let netease_daily_songs = parse_tracks_array(root.get("neteaseDailySongs"), TrackSource::Netease);
+    let netease_daily_songs =
+        parse_tracks_array(root.get("neteaseDailySongs"), TrackSource::Netease);
     let netease_liked_song_ids: HashSet<i64> = root
         .get("neteaseLikedSongIds")
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(Value::as_i64).filter(|&id| id > 0).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_i64)
+                .filter(|&id| id > 0)
+                .collect()
+        })
         .unwrap_or_default();
     let netease_recommend_playlists: Vec<NeteasePlaylistMeta> = root
         .get("neteaseRecommendPlaylists")
@@ -390,7 +400,8 @@ fn parse_persisted_state_json(root: &Value) -> PersistedBusicData {
         .get("neteaseHomeAlbums")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
-    let netease_public_picks = parse_tracks_array(root.get("neteasePublicPicks"), TrackSource::Netease);
+    let netease_public_picks =
+        parse_tracks_array(root.get("neteasePublicPicks"), TrackSource::Netease);
 
     let netease_playlist_tracks: HashMap<i64, Vec<AudioTrack>> = root
         .get("neteasePlaylistTracks")
@@ -410,9 +421,12 @@ fn parse_persisted_state_json(root: &Value) -> PersistedBusicData {
         })
         .unwrap_or_default();
 
-    let netease_cached_tracks = parse_tracks_array(root.get("neteaseCachedTracks"), TrackSource::Netease);
-    let qq_music_cached_tracks = parse_tracks_array(root.get("qqMusicCachedTracks"), TrackSource::QqMusic);
-    let netease_library_tracks = parse_tracks_array(root.get("neteaseLibraryTracks"), TrackSource::Netease);
+    let netease_cached_tracks =
+        parse_tracks_array(root.get("neteaseCachedTracks"), TrackSource::Netease);
+    let qq_music_cached_tracks =
+        parse_tracks_array(root.get("qqMusicCachedTracks"), TrackSource::QqMusic);
+    let netease_library_tracks =
+        parse_tracks_array(root.get("neteaseLibraryTracks"), TrackSource::Netease);
 
     let lyric_offsets_ms: HashMap<String, i64> = root
         .get("lyricOffsetsMs")
@@ -449,7 +463,10 @@ fn parse_persisted_state_json(root: &Value) -> PersistedBusicData {
                             },
                         ))
                     } else if let Some(b_obj) = v.as_object() {
-                        let song_id = b_obj.get("songId").and_then(Value::as_i64).filter(|&id| id > 0)?;
+                        let song_id = b_obj
+                            .get("songId")
+                            .and_then(Value::as_i64)
+                            .filter(|&id| id > 0)?;
                         let source = b_obj
                             .get("source")
                             .and_then(|s| serde_json::from_value(s.clone()).ok())
@@ -469,16 +486,17 @@ fn parse_persisted_state_json(root: &Value) -> PersistedBusicData {
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
 
-    let has_completed_onboarding = if let Some(v) = root.get("hasCompletedOnboarding").and_then(Value::as_bool) {
-        v
-    } else {
-        !favorites.is_empty()
-            || !recents.is_empty()
-            || !playlists.is_empty()
-            || !online_sources.is_empty()
-            || netease_account.is_some()
-            || last_track_id.is_some()
-    };
+    let has_completed_onboarding =
+        if let Some(v) = root.get("hasCompletedOnboarding").and_then(Value::as_bool) {
+            v
+        } else {
+            !favorites.is_empty()
+                || !recents.is_empty()
+                || !playlists.is_empty()
+                || !online_sources.is_empty()
+                || netease_account.is_some()
+                || last_track_id.is_some()
+        };
 
     PersistedBusicData {
         favorite_track_ids: favorites,
@@ -515,6 +533,9 @@ fn parse_settings_compat(v: &Value) -> PlaybackSettings {
     }
     if let Some(b) = v.get("handleAudioFocus").and_then(Value::as_bool) {
         s.handle_audio_focus = b;
+    }
+    if let Some(b) = v.get("seamlessTransition").and_then(Value::as_bool) {
+        s.seamless_transition = b;
     }
     if let Some(q) = v
         .get("neteaseQuality")
@@ -557,11 +578,21 @@ fn serialize_persisted_state_json(data: &PersistedBusicData) -> Value {
         }
     }
     let mut lyric_offsets_map = Map::new();
-    for (k, &v) in data.lyric_offsets_ms.iter().filter(|(_, v)| **v != 0).take(200) {
+    for (k, &v) in data
+        .lyric_offsets_ms
+        .iter()
+        .filter(|(_, v)| **v != 0)
+        .take(200)
+    {
         lyric_offsets_map.insert(k.clone(), json!(v));
     }
     let mut bindings_map = Map::new();
-    for (k, v) in data.manual_lyric_bindings.iter().filter(|(_, v)| v.song_id > 0).take(200) {
+    for (k, v) in data
+        .manual_lyric_bindings
+        .iter()
+        .filter(|(_, v)| v.song_id > 0)
+        .take(200)
+    {
         if v.source == TrackSource::QqMusic {
             bindings_map.insert(
                 k.clone(),
@@ -587,6 +618,7 @@ fn serialize_persisted_state_json(data: &PersistedBusicData) -> Value {
         "settings": {
             "pauseOnNoisy": data.settings.pause_on_noisy,
             "handleAudioFocus": data.settings.handle_audio_focus,
+            "seamlessTransition": data.settings.seamless_transition,
             "neteaseQuality": data.settings.netease_quality,
             "lyrics": data.settings.lyrics_settings,
         },
@@ -655,7 +687,9 @@ mod tests {
 
     #[test]
     fn slice_queue_around_current_centers_window_around_deep_index() {
-        let tracks: Vec<_> = (0..500).map(|i| fake_track(i, TrackSource::Local)).collect();
+        let tracks: Vec<_> = (0..500)
+            .map(|i| fake_track(i, TrackSource::Local))
+            .collect();
         let (sliced, idx) = slice_queue_around_current(&tracks, 350, 200);
         assert_eq!(sliced.len(), 200);
         assert_eq!(idx, 100);
@@ -666,7 +700,9 @@ mod tests {
 
     #[test]
     fn slice_queue_around_current_clamps_at_tail_of_large_queue() {
-        let tracks: Vec<_> = (0..500).map(|i| fake_track(i, TrackSource::Local)).collect();
+        let tracks: Vec<_> = (0..500)
+            .map(|i| fake_track(i, TrackSource::Local))
+            .collect();
         let (sliced, idx) = slice_queue_around_current(&tracks, 495, 200);
         assert_eq!(sliced.len(), 200);
         assert_eq!(idx, 195);
@@ -723,10 +759,8 @@ mod tests {
 
     #[test]
     fn user_playlist_round_trips_mixed_cloud_tracks_and_legacy_json() {
-        let dir = std::env::temp_dir().join(format!(
-            "busic_persist_pl_test_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("busic_persist_pl_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = BusicPersistence::new(&dir);
 

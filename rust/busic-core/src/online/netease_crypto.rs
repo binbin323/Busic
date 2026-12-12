@@ -21,14 +21,14 @@ const BASE62: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123
 const ID_XOR_KEY: &[u8] = b"3go8&$8*3*3h0k(2)2";
 
 // 1024-bit RSA public key modulus (128 bytes) & exponent (0x010001) matching PUBLIC_KEY_B64 in NeteaseCrypto.kt
-const RSA_MODULUS_HEX: &str =
-    "e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b72515\
+const RSA_MODULUS_HEX: &str = "e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b72515\
      2b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ec\
      bda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d8\
      13cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7";
 const RSA_EXPONENT: u32 = 65537;
 
-const XEAPI_STATIC_KEY_HEX: &str = "ab1d5a430f6bb04a3f01e81ddd72bd916d5ce591248ac128714806d7f8fb1b84";
+const XEAPI_STATIC_KEY_HEX: &str =
+    "ab1d5a430f6bb04a3f01e81ddd72bd916d5ce591248ac128714806d7f8fb1b84";
 const XEAPI_SIGN_KEY: &[u8] =
     b"mUHCwVNWJbunMqAHf5MImuirT6plvs6VSFW62MGHstFQxhBGdEoIhLItH3djc4+FB/OKty3+lL2rGeoFBpVe5g==";
 
@@ -186,9 +186,21 @@ pub fn xeapi_decrypt_public_key(encrypted_b64: &str) -> Result<XeapiPublicKey, S
     let text = String::from_utf8(decrypted).map_err(|e| e.to_string())?;
     let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     Ok(XeapiPublicKey {
-        version: json.get("version").and_then(Value::as_str).unwrap_or("").to_string(),
-        public_key: json.get("publicKey").and_then(Value::as_str).unwrap_or("").to_string(),
-        sk: json.get("sk").and_then(Value::as_str).unwrap_or("").to_string(),
+        version: json
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        public_key: json
+            .get("publicKey")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        sk: json
+            .get("sk")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
     })
 }
 
@@ -213,7 +225,11 @@ pub fn xeapi(
     let meta = format!(
         "{}|{}",
         options.public_key_state.version,
-        if has_session_key { options.session_id.as_str() } else { "" }
+        if has_session_key {
+            options.session_id.as_str()
+        } else {
+            ""
+        }
     );
     let r_bytes = aes256_ecb_encrypt(&xeapi_static_key(), meta.as_bytes());
     Ok(XeapiPayload {
@@ -243,11 +259,8 @@ fn build_xeapi_plaintext(uri: &str, data: &[(String, String)], options: &XeapiOp
         fields.insert("method".to_string(), json!(method));
     }
     let existing_query = uri.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let filtered: Vec<(String, String)> = data
-        .iter()
-        .filter(|(k, _)| k != "e_r")
-        .cloned()
-        .collect();
+    let filtered: Vec<(String, String)> =
+        data.iter().filter(|(k, _)| k != "e_r").cloned().collect();
     let encoded_body = form_encode(&filtered);
     if !encoded_body.is_empty() {
         if media_type == "application/x-www-form-urlencoded" {
@@ -435,7 +448,10 @@ fn aes128_ecb_encrypt(key: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
     let enc = ecb::Encryptor::<Aes128>::new_from_slice(key).unwrap();
     let mut buf = vec![0u8; plaintext.len() + 16];
     buf[..plaintext.len()].copy_from_slice(plaintext);
-    let len = enc.encrypt_padded::<Pkcs7>(&mut buf, plaintext.len()).unwrap().len();
+    let len = enc
+        .encrypt_padded::<Pkcs7>(&mut buf, plaintext.len())
+        .unwrap()
+        .len();
     buf.truncate(len);
     buf
 }
@@ -455,7 +471,10 @@ fn aes256_ecb_encrypt(key: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
     let enc = ecb::Encryptor::<Aes256>::new_from_slice(key).unwrap();
     let mut buf = vec![0u8; plaintext.len() + 16];
     buf[..plaintext.len()].copy_from_slice(plaintext);
-    let len = enc.encrypt_padded::<Pkcs7>(&mut buf, plaintext.len()).unwrap().len();
+    let len = enc
+        .encrypt_padded::<Pkcs7>(&mut buf, plaintext.len())
+        .unwrap()
+        .len();
     buf.truncate(len);
     buf
 }
@@ -475,7 +494,10 @@ fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], plaintext: &[u8]) -> Vec<u8
     let enc = cbc::Encryptor::<Aes128>::new_from_slices(key, iv).unwrap();
     let mut buf = vec![0u8; plaintext.len() + 16];
     buf[..plaintext.len()].copy_from_slice(plaintext);
-    let len = enc.encrypt_padded::<Pkcs7>(&mut buf, plaintext.len()).unwrap().len();
+    let len = enc
+        .encrypt_padded::<Pkcs7>(&mut buf, plaintext.len())
+        .unwrap()
+        .len();
     buf.truncate(len);
     buf
 }
@@ -551,12 +573,11 @@ mod tests {
     #[test]
     fn x25519_matches_rfc_7748_test_vector() {
         // RFC 7748 Section 6.1 test vector
-        let alice_priv: [u8; 32] = hex_to_bytes(
-            "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
-        )
-        .unwrap()
-        .try_into()
-        .unwrap();
+        let alice_priv: [u8; 32] =
+            hex_to_bytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+                .unwrap()
+                .try_into()
+                .unwrap();
         let expected_pub = "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
         let actual_pub = x25519_public_from_private(&alice_priv);
         assert_eq!(bytes_to_hex_lower(&actual_pub), expected_pub);

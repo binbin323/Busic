@@ -144,15 +144,16 @@ impl BreezeStemStream {
             self.stft
                 .analyze(&self.analysis_block, &self.lookahead, &mut model.spectrum);
             model.run()?;
-            let synthesized = self.stft.synthesize_vocals(&model.stems, &mut self.vocals)?;
+            let synthesized = self
+                .stft
+                .synthesize_vocals(&model.stems, &mut self.vocals)?;
             if synthesized != oldest_idx.is_some() {
                 return Err("Breeze STFT priming mismatch".to_string());
             }
         }
 
         let current_phase = self.blocks[cur_idx].phase;
-        let next_phase = current_phase
-            + (current_frames * BreezeStft::SAMPLE_RATE) as i32
+        let next_phase = current_phase + (current_frames * BreezeStft::SAMPLE_RATE) as i32
             - self.block_numerator as i32;
         self.input_slot = (self.input_slot + 1) % self.blocks.len();
         self.complete_blocks = (self.complete_blocks + 1).min(2);
@@ -233,8 +234,8 @@ impl BreezeInputResampler {
         while i < output.len() {
             let center = position.div_euclid(sr);
             let phase = position - center * sr;
-            let phase_idx = ((phase as usize) * Self::PHASES / BreezeStft::SAMPLE_RATE)
-                .min(Self::PHASES - 1);
+            let phase_idx =
+                ((phase as usize) * Self::PHASES / BreezeStft::SAMPLE_RATE).min(Self::PHASES - 1);
             let weights = &self.coefficients[phase_idx];
             let mut left = 0.0f32;
             let mut right = 0.0f32;

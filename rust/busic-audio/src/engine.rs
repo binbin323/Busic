@@ -13,6 +13,7 @@ use rand::RngExt;
 use crate::breeze::{BreezeStemProcessor, ModelBytesLoader};
 use crate::decoder::{AudioInput, BusicDecoder, DecodeStep, LinearResampler, UrlRefresher};
 use crate::output::AudioOutput;
+use crate::transition::{StreamingWsola, TrackAnalysis, analyze_bpm, mix_equal_power, next_beat_frame};
 
 /// Platform hook for opening Android `content://` URIs as seekable files.
 pub type ContentOpener = Arc<dyn Fn(&str) -> Result<File, String> + Send + Sync>;
@@ -41,6 +42,7 @@ pub enum EngineEvent {
         track: AudioTrack,
         auto_transition: bool,
     },
+    TransitionStarted,
     PlaybackStateChanged {
         is_playing: bool,
         is_buffering: bool,
@@ -71,6 +73,7 @@ enum EngineCommand {
     SkipPrevious,
     SeekTo(i64),
     SetPlayMode(PlayMode),
+    SetSeamlessTransition(bool),
     SetPreferredQuality(NeteaseQuality),
     SetQqSession(Option<QqMusicSession>),
     PlayNextInQueue(AudioTrack),
@@ -150,11 +153,7 @@ impl BusicAudioEngine {
     }
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
-        let mut snap = self
-            .snapshot
-            .read()
-            .map(|s| s.clone())
-            .unwrap_or_default();
+        let mut snap = self.snapshot.read().map(|s| s.clone()).unwrap_or_default();
         snap.position_ms = self.live_position_ms();
         snap
     }
@@ -221,6 +220,10 @@ impl BusicAudioEngine {
         let _ = self.tx.send(EngineCommand::SetPlayMode(mode));
     }
 
+    pub fn set_seamless_transition(&self, enabled: bool) {
+        let _ = self.tx.send(EngineCommand::SetSeamlessTransition(enabled));
+    }
+
     pub fn set_preferred_quality(&self, quality: NeteaseQuality) {
         let _ = self.tx.send(EngineCommand::SetPreferredQuality(quality));
     }
@@ -259,12 +262,30 @@ struct AudioWorker {
     output: Option<AudioOutput>,
     output_rate: u32,
     decoder: Option<BusicDecoder>,
+    /// Decoder opened ahead of time so the next track can be promoted without
+    /// tearing down the output stream or clearing the ring buffer.
+    next_decoder: Option<BusicDecoder>,
+    next_index: Option<usize>,
     stem_processor: BreezeStemProcessor,
     resampler: LinearResampler,
+    next_resampler: LinearResampler,
+    next_stretcher: StreamingWsola,
+    current_analysis: TrackAnalysis,
+    next_analysis: TrackAnalysis,
+    current_analysis_samples: Vec<f32>,
+    transition_active: bool,
+    transition_frames_done: usize,
+    transition_frames_total: usize,
+    next_prefetched: Vec<f32>,
+    next_prefetch_offset: usize,
+    next_decoded_buf: Vec<f32>,
+    next_resampled_buf: Vec<f32>,
+    transition_next_buf: Vec<f32>,
 
     queue: Vec<AudioTrack>,
     current_index: Option<usize>,
     play_mode: PlayMode,
+    seamless_transition: bool,
     is_playing: bool,
     is_buffering: bool,
     eof_reached: bool,
@@ -306,11 +327,27 @@ impl AudioWorker {
             output: None,
             output_rate: 48_000,
             decoder: None,
+            next_decoder: None,
+            next_index: None,
             stem_processor: BreezeStemProcessor::new(breeze_loader),
             resampler: LinearResampler::new(44_100, 48_000),
+            next_resampler: LinearResampler::new(44_100, 48_000),
+            next_stretcher: StreamingWsola::new(48_000),
+            current_analysis: TrackAnalysis::default(),
+            next_analysis: TrackAnalysis::default(),
+            current_analysis_samples: Vec::with_capacity(48_000 * 2 * 8),
+            transition_active: false,
+            transition_frames_done: 0,
+            transition_frames_total: 0,
+            next_prefetched: Vec::new(),
+            next_prefetch_offset: 0,
+            next_decoded_buf: Vec::with_capacity(8192),
+            next_resampled_buf: Vec::with_capacity(8192),
+            transition_next_buf: Vec::with_capacity(8192),
             queue: Vec::new(),
             current_index: None,
             play_mode: PlayMode::Order,
+            seamless_transition: true,
             is_playing: false,
             is_buffering: false,
             eof_reached: false,
@@ -443,6 +480,8 @@ impl AudioWorker {
                 self.is_playing = false;
                 self.is_buffering = false;
                 self.decoder = None;
+                self.next_decoder = None;
+                self.next_index = None;
                 if let Some(out) = &self.output {
                     out.ring().set_playing(false);
                     out.ring().clear();
@@ -456,11 +495,16 @@ impl AudioWorker {
             } => {
                 self.queue = queue;
                 self.current_index = current_index.filter(|&i| i < self.queue.len());
+                self.next_decoder = None;
+                self.next_index = None;
                 self.publish_snapshot();
             }
             EngineCommand::Play => {
                 if self.decoder.is_none() && self.current_index.is_some() {
-                    let pos = self.pending_restore_pos_ms.take().unwrap_or(self.position_base_ms);
+                    let pos = self
+                        .pending_restore_pos_ms
+                        .take()
+                        .unwrap_or(self.position_base_ms);
                     self.open_current_track(pos, true, false);
                 } else if self.decoder.is_some() {
                     self.is_playing = true;
@@ -515,6 +559,20 @@ impl AudioWorker {
             }
             EngineCommand::SeekTo(ms) => {
                 let clamped = ms.max(0);
+                // A seek is an explicit user edit of the current deck. Cancel any
+                // in-flight transition and discard the prefetched next deck; keeping
+                // it alive would let the old transition promote the next song after
+                // the seek target is reached.
+                self.next_decoder = None;
+                self.next_index = None;
+                self.transition_active = false;
+                self.transition_frames_done = 0;
+                self.transition_frames_total = 0;
+                self.eof_reached = false;
+                self.next_stretcher.reset();
+                self.next_decoded_buf.clear();
+                self.next_resampled_buf.clear();
+                self.transition_next_buf.clear();
                 if let Some(dec) = &mut self.decoder {
                     match dec.seek_ms(clamped) {
                         Ok(actual) => {
@@ -541,7 +599,16 @@ impl AudioWorker {
             }
             EngineCommand::SetPlayMode(mode) => {
                 self.play_mode = mode;
+                self.next_decoder = None;
+                self.next_index = None;
                 self.publish_snapshot();
+            }
+            EngineCommand::SetSeamlessTransition(enabled) => {
+                self.seamless_transition = enabled;
+                if !enabled {
+                    self.next_decoder = None;
+                    self.next_index = None;
+                }
             }
             EngineCommand::SetPreferredQuality(q) => {
                 self.preferred_quality = q;
@@ -604,6 +671,8 @@ impl AudioWorker {
                 self.is_playing = false;
                 self.is_buffering = false;
                 self.decoder = None;
+                self.next_decoder = None;
+                self.next_index = None;
                 self.current_index = None;
                 self.queue.clear();
                 self.position_base_ms = 0;
@@ -630,10 +699,17 @@ impl AudioWorker {
             self.publish_snapshot();
             return;
         }
+        let next_idx = self.select_next_index(auto_transition);
+        self.current_index = Some(next_idx);
+        self.open_current_track(0, true, auto_transition);
+    }
+
+    fn select_next_index(&mut self, auto_transition: bool) -> usize {
         let cur = self.current_index.unwrap_or(0);
-        let next_idx = if auto_transition && self.play_mode == PlayMode::Single {
-            cur
-        } else if self.play_mode == PlayMode::Shuffle && self.queue.len() > 1 {
+        if auto_transition && self.play_mode == PlayMode::Single {
+            return cur;
+        }
+        if self.play_mode == PlayMode::Shuffle && self.queue.len() > 1 {
             let mut rng = rand::rng();
             let mut pick = rng.random_range(0..self.queue.len());
             if pick == cur {
@@ -642,9 +718,108 @@ impl AudioWorker {
             pick
         } else {
             (cur + 1) % self.queue.len()
+        }
+    }
+
+    /// Opens the upcoming track before the current decoder reaches EOF. Opening the
+    /// decoder is deliberately done on the audio worker, not on the realtime callback;
+    /// the ring buffer already contains enough audio to absorb normal network latency.
+    fn prepare_next_decoder(&mut self) {
+        if self.next_decoder.is_some() || self.queue.is_empty() {
+            return;
+        }
+        let next_idx = self.select_next_index(true);
+        let Some(track) = self.queue.get(next_idx).cloned() else {
+            return;
         };
+        let input = match self.resolve_audio_input(&track) {
+            Ok(input) => input,
+            Err(err) => {
+                log::debug!("Gapless preload skipped for {}: {err}", track.id);
+                return;
+            }
+        };
+        match BusicDecoder::open(input) {
+            Ok(mut decoder) => {
+                let mut probe = Vec::new();
+                let mut packet_count = 0usize;
+                while packet_count < 12 && probe.len() < self.output_rate as usize * 8 {
+                    match decoder.decode_next_stereo(&mut probe) {
+                        Ok(DecodeStep::Frames { .. }) => packet_count += 1,
+                        Ok(DecodeStep::Eof) | Err(_) => break,
+                    }
+                }
+                self.next_analysis = analyze_bpm(&probe, decoder.info.sample_rate);
+                self.next_stretcher = StreamingWsola::new(self.output_rate);
+                let seek_ok = decoder.seek_ms(0).is_ok();
+                self.next_index = Some(next_idx);
+                self.next_decoder = Some(decoder);
+                if !seek_ok {
+                    self.next_prefetched = probe;
+                    self.next_prefetch_offset = 0;
+                }
+            }
+            Err(err) => {
+                log::debug!("Gapless preload failed for {}: {err}", track.id);
+            }
+        }
+    }
+
+    /// Promotes the already-open next decoder while the output ring is empty. The
+    /// output stream remains alive and no silence is inserted between tracks.
+    fn promote_next_decoder(&mut self) -> bool {
+        let Some(decoder) = self.next_decoder.take() else {
+            return false;
+        };
+        let Some(next_idx) = self.next_index.take() else {
+            return false;
+        };
+        let Some(track) = self.queue.get(next_idx).cloned() else {
+            return false;
+        };
+
         self.current_index = Some(next_idx);
-        self.open_current_track(0, true, auto_transition);
+        self.decoder = Some(decoder);
+        self.current_analysis = self.next_analysis;
+        self.next_analysis = TrackAnalysis::default();
+        self.current_analysis_samples.clear();
+        self.eof_reached = false;
+        self.transition_active = false;
+        self.position_base_ms = 0;
+        self.duration_ms = track.duration_ms;
+        self.format_badge = guess_badge_from_track(&track);
+        self.transition_next_buf.clear();
+        let remaining_stretched = self.next_stretcher.available_frames();
+        if remaining_stretched > 0 {
+            self.next_stretcher
+                .pull_stereo(remaining_stretched, &mut self.transition_next_buf);
+        }
+        self.pending_out.clear();
+        self.pending_out
+            .extend_from_slice(&self.transition_next_buf);
+        self.pending_offset = 0;
+        self.stem_processor.flush();
+        if let Some(decoder) = &self.decoder {
+            self.resampler
+                .reconfigure(decoder.info.sample_rate, self.output_rate);
+            if decoder.info.duration_ms > 0 {
+                self.duration_ms = decoder.info.duration_ms;
+            }
+            if !decoder.info.format_badge.is_empty() {
+                self.format_badge = decoder.info.format_badge.clone();
+            }
+        }
+        if let Some(out) = &self.output {
+            // The ring is empty at this point, so resetting the consumed counter
+            // keeps position reporting relative to the newly promoted track.
+            out.ring().reset_consumed(0);
+        }
+        self.emit_event(EngineEvent::TrackChanged {
+            track,
+            auto_transition: true,
+        });
+        self.publish_snapshot();
+        true
     }
 
     fn open_current_track(&mut self, start_pos_ms: i64, auto_play: bool, auto_transition: bool) {
@@ -663,6 +838,20 @@ impl AudioWorker {
         self.pending_offset = 0;
         self.pending_restore_pos_ms = None;
         self.decoder = None;
+        self.next_decoder = None;
+        self.next_index = None;
+        self.transition_active = false;
+        self.transition_frames_done = 0;
+        self.transition_frames_total = 0;
+        self.next_prefetched.clear();
+        self.next_prefetch_offset = 0;
+        self.next_decoded_buf.clear();
+        self.next_resampled_buf.clear();
+        self.transition_next_buf.clear();
+        self.next_stretcher.reset();
+        self.current_analysis = TrackAnalysis::default();
+        self.next_analysis = TrackAnalysis::default();
+        self.current_analysis_samples.clear();
         self.position_base_ms = start_pos_ms.max(0);
         self.duration_ms = track.duration_ms;
         self.format_badge = guess_badge_from_track(&track);
@@ -751,8 +940,8 @@ impl AudioWorker {
                         .and_then(|s| s.parse::<i64>().ok())
                 })
                 .ok_or_else(|| "Invalid NetEase song ID".to_string())?;
-            let resolved = NeteaseClient::global()
-                .resolve_song_url(song_id, Some(self.preferred_quality));
+            let resolved =
+                NeteaseClient::global().resolve_song_url(song_id, Some(self.preferred_quality));
             let url = resolved
                 .url
                 .ok_or_else(|| "无法获取网易云音频播放地址（可能受版权或 VIP 限制）".to_string())?;
@@ -796,10 +985,11 @@ impl AudioWorker {
         if uri.starts_with("content://") {
             if let Some(opener) = &self.content_opener {
                 let file = opener(uri)?;
-                let ext = track
-                    .file_path
-                    .as_deref()
-                    .and_then(|p| PathBuf::from(p).extension().map(|e| e.to_string_lossy().to_string()));
+                let ext = track.file_path.as_deref().and_then(|p| {
+                    PathBuf::from(p)
+                        .extension()
+                        .map(|e| e.to_string_lossy().to_string())
+                });
                 return Ok(AudioInput::OpenFile {
                     file,
                     ext_hint: ext,
@@ -842,6 +1032,15 @@ impl AudioWorker {
     }
 
     fn pump_audio(&mut self) {
+        if self.seamless_transition
+            && self.decoder.is_some()
+            && !self.eof_reached
+            && self.duration_ms > 0
+            && self.current_position_ms() >= self.duration_ms.saturating_sub(12_000)
+        {
+            self.prepare_next_decoder();
+        }
+
         let Some(out) = &self.output else {
             return;
         };
@@ -863,24 +1062,41 @@ impl AudioWorker {
         while ring.buffered_frames() < target_frames {
             if self.eof_reached {
                 if ring.buffered_frames() == 0 {
+                    if self.promote_next_decoder() {
+                        // Continue filling the same ring buffer iteratively. Do not
+                        // recurse through pump_audio: short tracks could otherwise
+                        // grow the stack while looping.
+                        continue;
+                    }
                     self.advance_track(true);
                 }
                 break;
             }
 
-            let Some(dec) = self.decoder.as_mut() else {
-                break;
-            };
             self.decoded_buf.clear();
-            match dec.decode_next_stereo(&mut self.decoded_buf) {
+            let decode_result = {
+                let Some(dec) = self.decoder.as_mut() else {
+                    break;
+                };
+                let sample_rate = dec.info.sample_rate;
+                let result = dec.decode_next_stereo(&mut self.decoded_buf);
+                (result, sample_rate)
+            };
+            match decode_result.0 {
                 Ok(DecodeStep::Frames { .. }) => {
-                    let sr = dec.info.sample_rate;
+                    let sr = decode_result.1;
+                    if self.current_analysis.bpm.is_none()
+                        && self.current_analysis_samples.len() < 48_000 * 2 * 8
+                    {
+                        self.current_analysis_samples
+                            .extend_from_slice(&self.decoded_buf);
+                        self.current_analysis = analyze_bpm(&self.current_analysis_samples, sr);
+                    }
                     self.resampler.reconfigure(sr, self.output_rate);
 
                     self.stem_buf.clear();
                     self.stem_processor
                         .process_stereo(&self.decoded_buf, &mut self.stem_buf);
-
                     if self.stem_buf.is_empty() {
                         continue;
                     }
@@ -888,13 +1104,104 @@ impl AudioWorker {
                     self.resampler
                         .process(&self.stem_buf, &mut self.resampled_buf);
 
-                    let written = ring.push_stereo(&self.resampled_buf);
-                    if written < self.resampled_buf.len() {
-                        self.pending_out.clear();
-                        self.pending_out
-                            .extend_from_slice(&self.resampled_buf[written..]);
-                        self.pending_offset = 0;
-                        break;
+                    let transition_start = self.duration_ms > 0
+                        && self.current_position_ms() >= self.duration_ms.saturating_sub(8_000);
+                    if self.seamless_transition
+                        && self.next_decoder.is_some()
+                        && (self.transition_active || transition_start)
+                    {
+                        if !self.transition_active {
+                            self.transition_active = true;
+                            self.transition_frames_done = 0;
+                            self.transition_frames_total = (self.output_rate as usize * 8).max(1);
+                            self.emit_event(EngineEvent::TransitionStarted);
+                            if let (Some(from), Some(to)) =
+                                (self.current_analysis.bpm, self.next_analysis.bpm)
+                            {
+                                self.next_stretcher.set_ratio((from / to).clamp(0.94, 1.06));
+                            } else {
+                                self.next_stretcher.set_ratio(1.0);
+                            }
+                            // Snap the incoming material to its next detected beat when
+                            // a reliable grid exists. Unknown BPM safely starts at frame 0.
+                            self.next_prefetch_offset =
+                                next_beat_frame(self.next_prefetch_offset, self.next_analysis);
+                            // Seek the incoming deck to the detected beat grid. With no
+                            // reliable BPM, next_beat_frame leaves the offset at zero.
+                            if self.next_prefetch_offset > 0 {
+                                let beat_ms = (self.next_prefetch_offset as i64 * 1000)
+                                    / self.output_rate.max(1) as i64;
+                                if let Some(next) = self.next_decoder.as_mut() {
+                                    let _ = next.seek_ms(beat_ms);
+                                }
+                            }
+                        }
+                        let current_frames = self.resampled_buf.len() / 2;
+                        // Feed a persistent WSOLA state until it can supply the whole
+                        // current block. This keeps its overlap and phase continuous
+                        // across decoder packets.
+                        while self.next_stretcher.available_frames() < current_frames {
+                            self.next_decoded_buf.clear();
+                            let (next_result, next_sr) = {
+                                let Some(next) = self.next_decoder.as_mut() else {
+                                    break;
+                                };
+                                let sr = next.info.sample_rate;
+                                (next.decode_next_stereo(&mut self.next_decoded_buf), sr)
+                            };
+                            if !matches!(next_result, Ok(DecodeStep::Frames { .. })) {
+                                break;
+                            }
+                            self.next_resampler.reconfigure(next_sr, self.output_rate);
+                            self.next_resampled_buf.clear();
+                            self.next_resampler
+                                .process(&self.next_decoded_buf, &mut self.next_resampled_buf);
+                            self.next_stretcher.push_stereo(&self.next_resampled_buf);
+                        }
+                        self.transition_next_buf.clear();
+                        let stretched_frames = self
+                            .next_stretcher
+                            .pull_stereo(current_frames, &mut self.transition_next_buf);
+                        if stretched_frames == current_frames {
+                            let mixed = mix_equal_power(
+                                &self.resampled_buf,
+                                &self.transition_next_buf,
+                                self.transition_frames_done,
+                                self.transition_frames_total,
+                            );
+                            self.transition_frames_done += mixed.len() / 2;
+                            let written = ring.push_stereo(&mixed);
+                            if written < mixed.len() {
+                                self.pending_out.clear();
+                                self.pending_out.extend_from_slice(&mixed[written..]);
+                                self.pending_offset = 0;
+                                break;
+                            }
+                            if self.transition_frames_done >= self.transition_frames_total {
+                                self.eof_reached = true;
+                            }
+                        } else {
+                            // WSOLA's initial lookahead is not ready yet. Keep the
+                            // outgoing deck continuous and wait for the next block;
+                            // never mix a short buffer with implicit zero samples.
+                            let written = ring.push_stereo(&self.resampled_buf);
+                            if written < self.resampled_buf.len() {
+                                self.pending_out.clear();
+                                self.pending_out
+                                    .extend_from_slice(&self.resampled_buf[written..]);
+                                self.pending_offset = 0;
+                                break;
+                            }
+                        }
+                    } else {
+                        let written = ring.push_stereo(&self.resampled_buf);
+                        if written < self.resampled_buf.len() {
+                            self.pending_out.clear();
+                            self.pending_out
+                                .extend_from_slice(&self.resampled_buf[written..]);
+                            self.pending_offset = 0;
+                            break;
+                        }
                     }
                 }
                 Ok(DecodeStep::Eof) => {

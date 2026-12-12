@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::model::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -196,9 +196,15 @@ impl Lang {
     }
 
     pub fn stem_status_summary(self, enabled: bool, status: StemEngineStatus) -> &'static str {
-        let eff = if enabled { status } else { StemEngineStatus::Idle };
+        let eff = if enabled {
+            status
+        } else {
+            StemEngineStatus::Idle
+        };
         match eff {
-            StemEngineStatus::Buffering => self.pick("正在准备 Breeze 分轨…", "Preparing Breeze separation…"),
+            StemEngineStatus::Buffering => {
+                self.pick("正在准备 Breeze 分轨…", "Preparing Breeze separation…")
+            }
             StemEngineStatus::Unsupported => self.pick(
                 "Breeze 不支持此音频格式，正在播放原声。",
                 "Breeze does not support this audio format. Playing the original mix.",

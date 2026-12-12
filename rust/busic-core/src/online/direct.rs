@@ -134,7 +134,11 @@ pub fn fetch_online_source(source: &OnlineSourceConfig) -> OnlineFetchResult {
     }
 }
 
-pub fn parse_m3u_playlist(content: &str, source: &OnlineSourceConfig, base_url: &str) -> Vec<AudioTrack> {
+pub fn parse_m3u_playlist(
+    content: &str,
+    source: &OnlineSourceConfig,
+    base_url: &str,
+) -> Vec<AudioTrack> {
     let mut tracks = Vec::new();
     let mut pending_duration_sec = 0i64;
     let mut pending_title = String::new();
@@ -170,9 +174,20 @@ pub fn parse_m3u_playlist(content: &str, source: &OnlineSourceConfig, base_url: 
                 let (badge, is_lossless) = infer_format_from_url(&resolved);
                 let fallback_name = extract_filename(&resolved);
                 tracks.push(AudioTrack {
-                    id: format!("online_{}", sha256_prefix_hex(&format!("{}|{resolved}", source.id), 8)),
-                    title: if pending_title.is_empty() { fallback_name } else { pending_title.clone() },
-                    artist: if pending_artist.is_empty() { source.name.clone() } else { pending_artist.clone() },
+                    id: format!(
+                        "online_{}",
+                        sha256_prefix_hex(&format!("{}|{resolved}", source.id), 8)
+                    ),
+                    title: if pending_title.is_empty() {
+                        fallback_name
+                    } else {
+                        pending_title.clone()
+                    },
+                    artist: if pending_artist.is_empty() {
+                        source.name.clone()
+                    } else {
+                        pending_artist.clone()
+                    },
                     album: source.name.clone(),
                     uri: resolved,
                     album_art_uri: None,
@@ -218,7 +233,9 @@ pub fn parse_json_feed(body: &str, source: &OnlineSourceConfig, base_url: &str) 
     let now_sec = now_epoch_ms() / 1000;
     let mut tracks = Vec::new();
     for item in arr {
-        let Some(obj) = item.as_object() else { continue };
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
         let raw_url = obj
             .get("url")
             .or_else(|| obj.get("src"))
@@ -271,7 +288,10 @@ pub fn parse_json_feed(body: &str, source: &OnlineSourceConfig, base_url: &str) 
             .map(ToString::to_string);
 
         tracks.push(AudioTrack {
-            id: format!("online_{}", sha256_prefix_hex(&format!("{}|{resolved}", source.id), 8)),
+            id: format!(
+                "online_{}",
+                sha256_prefix_hex(&format!("{}|{resolved}", source.id), 8)
+            ),
             title,
             artist,
             album,
@@ -296,7 +316,10 @@ pub fn parse_json_feed(body: &str, source: &OnlineSourceConfig, base_url: &str) 
 fn build_direct_track(source: &OnlineSourceConfig, url: &str) -> AudioTrack {
     let (badge, is_lossless) = infer_format_from_url(url);
     AudioTrack {
-        id: format!("online_{}", sha256_prefix_hex(&format!("{}|{url}", source.id), 8)),
+        id: format!(
+            "online_{}",
+            sha256_prefix_hex(&format!("{}|{url}", source.id), 8)
+        ),
         title: if source.name.trim().is_empty() {
             extract_filename(url)
         } else {
@@ -333,9 +356,11 @@ fn looks_like_direct_audio_url(url: &str) -> bool {
         .next()
         .unwrap_or(url)
         .to_ascii_lowercase();
-    [".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".alac", ".dsf"]
-        .iter()
-        .any(|ext| clean.ends_with(ext))
+    [
+        ".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".alac", ".dsf",
+    ]
+    .iter()
+    .any(|ext| clean.ends_with(ext))
 }
 
 fn infer_format_from_url(url: &str) -> (&'static str, bool) {

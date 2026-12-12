@@ -2,6 +2,7 @@ pub mod breeze;
 pub mod decoder;
 pub mod engine;
 pub mod output;
+pub mod transition;
 
 pub use breeze::{
     BreezeStemProcessor, LiveStemController, ModelBytesLoader, float_sample_to_pcm16,

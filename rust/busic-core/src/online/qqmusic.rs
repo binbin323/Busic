@@ -87,7 +87,17 @@ pub fn create_qr(method: QqMusicLoginMethod) -> Result<QqMusicQrCode, String> {
             let url = format!(
                 "{PTLOGIN}/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t={t}&daid=383&pt_3rd_aid=100497308"
             );
-            let resp = http_request(&url, Some(PTLOGIN_REFERER), &HashMap::new(), WEB_AGENT, None, None, false, false, None)?;
+            let resp = http_request(
+                &url,
+                Some(PTLOGIN_REFERER),
+                &HashMap::new(),
+                WEB_AGENT,
+                None,
+                None,
+                false,
+                false,
+                None,
+            )?;
             let key = resp
                 .cookies
                 .get("qrsig")
@@ -106,7 +116,10 @@ pub fn create_qr(method: QqMusicLoginMethod) -> Result<QqMusicQrCode, String> {
                 ("response_type", "code"),
                 ("scope", "snsapi_login"),
                 ("state", "STATE"),
-                ("href", "https://y.qq.com/mediastyle/music_v17/src/css/popup_wechat.css#wechat_redirect"),
+                (
+                    "href",
+                    "https://y.qq.com/mediastyle/music_v17/src/css/popup_wechat.css#wechat_redirect",
+                ),
             ]);
             let page = http_request(
                 &format!("{WECHAT_SITE}/connect/qrconnect?{query}"),
@@ -381,7 +394,8 @@ fn exchange_code(
         .map(|s| s.trim_start_matches('o').to_string())
         .find(|s| s != "0" && !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
         .ok_or_else(|| "Missing QQ Music account ID".to_string())?;
-    let music_key = json_field(&login, "musickey").ok_or_else(|| "Missing QQ Music key".to_string())?;
+    let music_key =
+        json_field(&login, "musickey").ok_or_else(|| "Missing QQ Music key".to_string())?;
     let nickname = json_field(&login, "nick").or_else(|| json_field(&login, "nickname"));
     let avatar = normalize_avatar(
         json_field(&login, "logo")
@@ -397,7 +411,11 @@ fn exchange_code(
         .or_else(|| profile.as_ref().and_then(|p| json_field(p, "nick")))
         .or_else(|| profile.as_ref().and_then(|p| json_field(p, "nickname")))
         .or_else(|| profile.as_ref().and_then(|p| json_field(p, "name")))
-        .or_else(|| scanned_nickname.filter(|s| !s.trim().is_empty()).map(ToString::to_string))
+        .or_else(|| {
+            scanned_nickname
+                .filter(|s| !s.trim().is_empty())
+                .map(ToString::to_string)
+        })
         .unwrap_or_else(|| id.clone());
     let final_avatar = avatar
         .or_else(|| {
@@ -412,8 +430,14 @@ fn exchange_code(
                 .map(|uin| format!("https://q.qlogo.cn/headimg_dl?dst_uin={uin}&spec=100"))
         });
 
-    let created_at = login.get("musickeyCreateTime").and_then(Value::as_i64).unwrap_or(0);
-    let lifetime = login.get("keyExpiresIn").and_then(Value::as_i64).unwrap_or(0);
+    let created_at = login
+        .get("musickeyCreateTime")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let lifetime = login
+        .get("keyExpiresIn")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let expires_at_ms = if created_at > 0 && lifetime > 0 {
         let created_ms = if created_at < 100_000_000_000 {
             created_at * 1000
@@ -522,7 +546,10 @@ pub fn fetch_song_by_mid(
     Ok(parse_song(node))
 }
 
-pub fn resolve_song_url(uri_str: &str, session: Option<&QqMusicSession>) -> Result<Option<String>, String> {
+pub fn resolve_song_url(
+    uri_str: &str,
+    session: Option<&QqMusicSession>,
+) -> Result<Option<String>, String> {
     let parsed = Url::parse(uri_str).map_err(|e| e.to_string())?;
     let mid = parsed
         .path_segments()
@@ -630,7 +657,11 @@ pub fn resolve_song_url(uri_str: &str, session: Option<&QqMusicSession>) -> Resu
     } else if let Some(rest) = path.strip_prefix("http://") {
         format!("https://{rest}")
     } else {
-        format!("{}/{}", server.trim_end_matches('/'), path.trim_start_matches('/'))
+        format!(
+            "{}/{}",
+            server.trim_end_matches('/'),
+            path.trim_start_matches('/')
+        )
     };
     Ok(Some(final_url))
 }
@@ -691,7 +722,11 @@ pub fn playlists(session: &QqMusicSession) -> Result<Vec<QqMusicPlaylist>, Strin
             .unwrap_or(0);
         let name = ["dirName", "title", "name", "dissname"]
             .iter()
-            .find_map(|k| item.get(*k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
+            .find_map(|k| {
+                item.get(*k)
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
             .unwrap_or("")
             .to_string();
         let count = item
@@ -709,7 +744,10 @@ pub fn playlists(session: &QqMusicSession) -> Result<Vec<QqMusicPlaylist>, Strin
     Ok(out)
 }
 
-pub fn playlist_tracks(session: &QqMusicSession, playlist: &QqMusicPlaylist) -> Result<Vec<AudioTrack>, String> {
+pub fn playlist_tracks(
+    session: &QqMusicSession,
+    playlist: &QqMusicPlaylist,
+) -> Result<Vec<AudioTrack>, String> {
     let mut tracks: Vec<AudioTrack> = Vec::new();
     let mut seen = HashSet::new();
     let mut offset = 0usize;
@@ -756,7 +794,10 @@ pub fn playlist_tracks(session: &QqMusicSession, playlist: &QqMusicPlaylist) -> 
         }
         offset += page.len();
         let has_more = data.get("hasmore").and_then(Value::as_i64).unwrap_or(0) != 0
-            || data.get("hasmore").and_then(Value::as_bool).unwrap_or(false);
+            || data
+                .get("hasmore")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
         let total = data
             .get("total_song_num")
             .and_then(Value::as_u64)
@@ -777,11 +818,17 @@ pub fn create_playlist(session: &QqMusicSession, name: &str) -> Result<QqMusicPl
         json!({"dirName": name}),
     )?;
     let result = data.get("result");
-    let dir_id = result.and_then(|r| r.get("dirId")).and_then(Value::as_i64).unwrap_or(0) as i32;
+    let dir_id = result
+        .and_then(|r| r.get("dirId"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i32;
     if data.get("retCode").and_then(Value::as_i64).unwrap_or(-1) != 0 || dir_id <= 0 {
         return Err("Could not create QQ Music playlist".to_string());
     }
-    let tid = result.and_then(|r| r.get("tid")).and_then(Value::as_i64).unwrap_or(0);
+    let tid = result
+        .and_then(|r| r.get("tid"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let dir_name = result
         .and_then(|r| r.get("dirName"))
         .and_then(Value::as_str)
@@ -894,7 +941,10 @@ fn music_request(
     let code = if root_code != 0 {
         root_code
     } else {
-        req_obj.and_then(|r| r.get("code")).and_then(Value::as_i64).unwrap_or(-1)
+        req_obj
+            .and_then(|r| r.get("code"))
+            .and_then(Value::as_i64)
+            .unwrap_or(-1)
     };
     if code != 0 {
         return Err(format!("QQ Music API error ({code})"));
@@ -913,7 +963,10 @@ fn post_music(
 ) -> Result<Value, String> {
     let body = payload.to_string();
     let endpoint = if search {
-        format!("https://u.y.qq.com/cgi-bin/musics.fcg?sign={}", sign_search_payload(&body))
+        format!(
+            "https://u.y.qq.com/cgi-bin/musics.fcg?sign={}",
+            sign_search_payload(&body)
+        )
     } else {
         MUSICU.to_string()
     };
@@ -961,7 +1014,8 @@ pub fn sign_search_payload(body: &str) -> String {
     let prefix: String = prefix_idx.iter().map(|&i| hbytes[i] as char).collect();
     let suffix: String = suffix_idx.iter().map(|&i| hbytes[i] as char).collect();
     let mask: [u8; 20] = [
-        89, 39, 179, 150, 218, 82, 58, 252, 177, 52, 186, 123, 120, 64, 242, 133, 143, 161, 121, 179,
+        89, 39, 179, 150, 218, 82, 58, 252, 177, 52, 186, 123, 120, 64, 242, 133, 143, 161, 121,
+        179,
     ];
     let mut xored = [0u8; 20];
     for i in 0..20 {
@@ -1036,7 +1090,9 @@ fn parse_song(raw: &Value) -> Option<AudioTrack> {
         .unwrap_or("")
         .to_string();
     let album_art = if re_music_id().is_match(album_mid) {
-        Some(format!("https://y.gtimg.cn/music/photo_new/T002R300x300M000{album_mid}.jpg"))
+        Some(format!(
+            "https://y.gtimg.cn/music/photo_new/T002R300x300M000{album_mid}.jpg"
+        ))
     } else {
         None
     };
@@ -1111,7 +1167,8 @@ fn http_request(
         if let Some(ct) = content_type {
             req = req.header("Content-Type", ct);
         }
-        req.send(body.as_bytes()).map_err(|e| format!("QQ Music HTTP error: {e}"))?
+        req.send(body.as_bytes())
+            .map_err(|e| format!("QQ Music HTTP error: {e}"))?
     } else {
         let mut req = agent.get(url).header("User-Agent", agent_ua);
         if let Some(r) = referer {
@@ -1123,7 +1180,8 @@ fn http_request(
         if let Some(c) = cookie_header.as_deref() {
             req = req.header("Cookie", c);
         }
-        req.call().map_err(|e| format!("QQ Music HTTP error: {e}"))?
+        req.call()
+            .map_err(|e| format!("QQ Music HTTP error: {e}"))?
     };
 
     let status = resp.status().as_u16();
@@ -1149,7 +1207,11 @@ fn http_request(
 }
 
 fn redirect_uri(method: QqMusicLoginMethod) -> String {
-    let login_type = if method == QqMusicLoginMethod::Qq { 1 } else { 2 };
+    let login_type = if method == QqMusicLoginMethod::Qq {
+        1
+    } else {
+        2
+    };
     format!("{MUSIC_REFERER}/portal/wx_redirect.html?login_type={login_type}&surl={MUSIC_REFERER}/")
 }
 

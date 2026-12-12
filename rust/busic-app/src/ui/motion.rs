@@ -110,7 +110,11 @@ pub fn set_spring_state(ctx: &Context, id: Id, value: f32, velocity: f32) {
 
 /// Peeks a spring's current value without advancing it.
 pub fn peek_spring(ctx: &Context, id: Id, default: f32) -> f32 {
-    ctx.data(|d| d.get_temp::<SpringState>(id).map(|s| s.value).unwrap_or(default))
+    ctx.data(|d| {
+        d.get_temp::<SpringState>(id)
+            .map(|s| s.value)
+            .unwrap_or(default)
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -208,9 +212,7 @@ pub fn cubic_bezier_ease(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
     for _ in 0..6 {
         let inv = 1.0 - u;
         let x = 3.0 * inv * inv * u * x1 + 3.0 * inv * u * u * x2 + u * u * u;
-        let dx = 3.0 * inv * inv * x1
-            + 6.0 * inv * u * (x2 - x1)
-            + 3.0 * u * u * (1.0 - x2);
+        let dx = 3.0 * inv * inv * x1 + 6.0 * inv * u * (x2 - x1) + 3.0 * u * u * (1.0 - x2);
         if dx.abs() < 1e-5 {
             break;
         }

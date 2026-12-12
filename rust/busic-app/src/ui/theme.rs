@@ -93,10 +93,20 @@ impl FluidBackgroundPalette {
 
         let (slot_l, l_min, l_max, slot_c_max) = if dark {
             // Deepened velvet plumes for Dark Mode
-            ([0.42f32, 0.38, 0.34, 0.30], 0.22f32, 0.46f32, [0.180f32, 0.170, 0.160, 0.150])
+            (
+                [0.42f32, 0.38, 0.34, 0.30],
+                0.22f32,
+                0.46f32,
+                [0.180f32, 0.170, 0.160, 0.150],
+            )
         } else {
             // Brightened luminous pastel plumes for Light Mode (distinct cover hues, high dark-ink contrast)
-            ([0.77f32, 0.81, 0.84, 0.87], 0.74f32, 0.90f32, [0.145f32, 0.135, 0.125, 0.115])
+            (
+                [0.77f32, 0.81, 0.84, 0.87],
+                0.74f32,
+                0.90f32,
+                [0.145f32, 0.135, 0.125, 0.115],
+            )
         };
         let hue_nudges = [0.0f32, 32.0, -26.0, 64.0];
 
@@ -362,8 +372,16 @@ impl BusicTheme {
 
                 tertiary: oklch_to_rgb(0.830, (tertiary_c * 0.76).clamp(0.055, 0.082), tertiary_h),
                 on_tertiary: oklch_to_rgb(0.320, (tertiary_c * 0.68).min(0.072), tertiary_h),
-                tertiary_container: oklch_to_rgb(0.395, (tertiary_c * 0.72).clamp(0.052, 0.078), tertiary_h),
-                on_tertiary_container: oklch_to_rgb(0.908, (tertiary_c * 0.46).min(0.055), tertiary_h),
+                tertiary_container: oklch_to_rgb(
+                    0.395,
+                    (tertiary_c * 0.72).clamp(0.052, 0.078),
+                    tertiary_h,
+                ),
+                on_tertiary_container: oklch_to_rgb(
+                    0.908,
+                    (tertiary_c * 0.46).min(0.055),
+                    tertiary_h,
+                ),
 
                 error: Color32::from_rgb(255, 180, 171),
                 error_container: Color32::from_rgb(147, 0, 10),
@@ -410,8 +428,16 @@ impl BusicTheme {
 
                 tertiary: oklch_to_rgb(0.495, tertiary_c, tertiary_h),
                 on_tertiary: Color32::WHITE,
-                tertiary_container: oklch_to_rgb(0.892, (tertiary_c * 0.68).clamp(0.044, 0.068), tertiary_h),
-                on_tertiary_container: oklch_to_rgb(0.295, (tertiary_c * 0.78).min(0.080), tertiary_h),
+                tertiary_container: oklch_to_rgb(
+                    0.892,
+                    (tertiary_c * 0.68).clamp(0.044, 0.068),
+                    tertiary_h,
+                ),
+                on_tertiary_container: oklch_to_rgb(
+                    0.295,
+                    (tertiary_c * 0.78).min(0.080),
+                    tertiary_h,
+                ),
 
                 error: Color32::from_rgb(186, 26, 26),
                 error_container: Color32::from_rgb(255, 218, 214),
@@ -446,11 +472,27 @@ impl BusicTheme {
         Self {
             dark: other.dark,
             surface: lerp_c32(self.surface, other.surface, t),
-            surface_container_lowest: lerp_c32(self.surface_container_lowest, other.surface_container_lowest, t),
-            surface_container_low: lerp_c32(self.surface_container_low, other.surface_container_low, t),
+            surface_container_lowest: lerp_c32(
+                self.surface_container_lowest,
+                other.surface_container_lowest,
+                t,
+            ),
+            surface_container_low: lerp_c32(
+                self.surface_container_low,
+                other.surface_container_low,
+                t,
+            ),
             surface_container: lerp_c32(self.surface_container, other.surface_container, t),
-            surface_container_high: lerp_c32(self.surface_container_high, other.surface_container_high, t),
-            surface_container_highest: lerp_c32(self.surface_container_highest, other.surface_container_highest, t),
+            surface_container_high: lerp_c32(
+                self.surface_container_high,
+                other.surface_container_high,
+                t,
+            ),
+            surface_container_highest: lerp_c32(
+                self.surface_container_highest,
+                other.surface_container_highest,
+                t,
+            ),
             on_surface: lerp_c32(self.on_surface, other.on_surface, t),
             on_surface_variant: lerp_c32(self.on_surface_variant, other.on_surface_variant, t),
             outline: lerp_c32(self.outline, other.outline, t),
@@ -458,15 +500,27 @@ impl BusicTheme {
             primary: lerp_c32(self.primary, other.primary, t),
             on_primary: lerp_c32(self.on_primary, other.on_primary, t),
             primary_container: lerp_c32(self.primary_container, other.primary_container, t),
-            on_primary_container: lerp_c32(self.on_primary_container, other.on_primary_container, t),
+            on_primary_container: lerp_c32(
+                self.on_primary_container,
+                other.on_primary_container,
+                t,
+            ),
             secondary: lerp_c32(self.secondary, other.secondary, t),
             on_secondary: lerp_c32(self.on_secondary, other.on_secondary, t),
             secondary_container: lerp_c32(self.secondary_container, other.secondary_container, t),
-            on_secondary_container: lerp_c32(self.on_secondary_container, other.on_secondary_container, t),
+            on_secondary_container: lerp_c32(
+                self.on_secondary_container,
+                other.on_secondary_container,
+                t,
+            ),
             tertiary: lerp_c32(self.tertiary, other.tertiary, t),
             on_tertiary: lerp_c32(self.on_tertiary, other.on_tertiary, t),
             tertiary_container: lerp_c32(self.tertiary_container, other.tertiary_container, t),
-            on_tertiary_container: lerp_c32(self.on_tertiary_container, other.on_tertiary_container, t),
+            on_tertiary_container: lerp_c32(
+                self.on_tertiary_container,
+                other.on_tertiary_container,
+                t,
+            ),
             error: lerp_c32(self.error, other.error, t),
             error_container: lerp_c32(self.error_container, other.error_container, t),
             on_error_container: lerp_c32(self.on_error_container, other.on_error_container, t),
@@ -596,7 +650,10 @@ fn compute_ambient_orbs(
     let p_c = seed_c.clamp(0.088, 0.165);
     let (t_h, t_c) = if let Some(tr) = tertiary_rgb {
         let (_, tc, th) = rgb_to_oklch(tr);
-        (if tc < 0.02 { (hue + 60.0) % 360.0 } else { th }, tc.clamp(0.065, 0.145))
+        (
+            if tc < 0.02 { (hue + 60.0) % 360.0 } else { th },
+            tc.clamp(0.065, 0.145),
+        )
     } else {
         ((hue + 60.0) % 360.0, (p_c * 0.78).clamp(0.065, 0.140))
     };

@@ -57,7 +57,12 @@ impl LyricFormatHint {
 
     pub fn from_extension(ext: Option<&str>) -> Self {
         let Some(raw) = ext else { return Self::Auto };
-        match raw.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        match raw
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "yrc" => Self::Yrc,
             "ttml" | "xml" => Self::Ttml,
             "qrc" => Self::Qrc,
@@ -96,7 +101,10 @@ fn re_offset() -> &'static Regex {
 fn re_meta_tag() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r"(?i)^\[(ti|ar|al|by|re|ve|length|total|id|hash|sign|qq|offset|language|type):.*\]$").unwrap()
+        Regex::new(
+            r"(?i)^\[(ti|ar|al|by|re|ve|length|total|id|hash|sign|qq|offset|language|type):.*\]$",
+        )
+        .unwrap()
     })
 }
 
@@ -127,7 +135,9 @@ fn re_detect_yrc() -> &'static Regex {
 
 fn re_detect_qrc() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?m)^\[-?\d+,-?\d+\][^(\r\n]+\(-?\d+,-?\d+(?:,-?\d+)?\)").unwrap())
+    R.get_or_init(|| {
+        Regex::new(r"(?m)^\[-?\d+,-?\d+\][^(\r\n]+\(-?\d+,-?\d+(?:,-?\d+)?\)").unwrap()
+    })
 }
 
 fn re_detect_lys() -> &'static Regex {
@@ -144,8 +154,25 @@ const PURE_MUSIC_HINTS: [&str; 5] = [
 ];
 
 const CREDIT_LINE_PREFIXES: [&str; 19] = [
-    "作词", "作曲", "编曲", "制作人", "混音", "母带", "录音", "监制", "出品", "和声", "吉他",
-    "贝斯", "鼓", "弦乐", "钢琴", "词：", "曲：", "词:", "曲:",
+    "作词",
+    "作曲",
+    "编曲",
+    "制作人",
+    "混音",
+    "母带",
+    "录音",
+    "监制",
+    "出品",
+    "和声",
+    "吉他",
+    "贝斯",
+    "鼓",
+    "弦乐",
+    "钢琴",
+    "词：",
+    "曲：",
+    "词:",
+    "曲:",
 ];
 
 pub fn decode_smart_charset(bytes: &[u8]) -> String {
@@ -170,7 +197,11 @@ pub fn decode_smart_charset(bytes: &[u8]) -> String {
     decoded.into_owned()
 }
 
-pub fn parse_netease(track_id: &str, raw: &NeteaseLyricRawResult, is_matched: bool) -> ParsedLyrics {
+pub fn parse_netease(
+    track_id: &str,
+    raw: &NeteaseLyricRawResult,
+    is_matched: bool,
+) -> ParsedLyrics {
     parse_netease_with_source(
         track_id,
         raw,
@@ -195,8 +226,14 @@ pub fn parse_qq_music(track_id: &str, song_id: i64, lyric: &QqMusicLyric) -> Par
         let roma = parse_timed_lrc_entries(&lyric.romaji).0;
         let mut merged = merge_secondary_timelines(qrc.lines, &trans, &roma, 450);
         normalize_secondary_tracks(&mut merged);
-        let has_translation = merged.iter().any(|l| l.translation.as_deref().is_some_and(|s| !s.trim().is_empty()));
-        let has_romaji = merged.iter().any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
+        let has_translation = merged.iter().any(|l| {
+            l.translation
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        });
+        let has_romaji = merged
+            .iter()
+            .any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
         return ParsedLyrics {
             lines: merged,
             matched_song_id: Some(song_id),
@@ -222,12 +259,20 @@ fn parse_netease_with_source(
     yrc_source_type: LyricSourceType,
     lrc_source_type: LyricSourceType,
 ) -> ParsedLyrics {
-    let matched_id = if raw.song_id > 0 { Some(raw.song_id) } else { None };
+    let matched_id = if raw.song_id > 0 {
+        Some(raw.song_id)
+    } else {
+        None
+    };
     if raw.is_pure_music {
         let mut p = ParsedLyrics::empty(
             track_id,
             lrc_source_type,
-            Some(if !raw.yrc.trim().is_empty() { "YRC" } else { "LRC" }),
+            Some(if !raw.yrc.trim().is_empty() {
+                "YRC"
+            } else {
+                "LRC"
+            }),
         );
         p.is_pure_music = true;
         p.matched_song_id = matched_id;
@@ -329,11 +374,19 @@ pub fn parse_local_lyrics(
     primary
 }
 
-pub fn parse_local_lrc(track_id: &str, raw_text: &str, source_type: LyricSourceType) -> ParsedLyrics {
+pub fn parse_local_lrc(
+    track_id: &str,
+    raw_text: &str,
+    source_type: LyricSourceType,
+) -> ParsedLyrics {
     parse_local_lyrics(track_id, raw_text, LyricFormatHint::Lrc, source_type)
 }
 
-pub fn parse_local_lrc_bytes(track_id: &str, bytes: &[u8], source_type: LyricSourceType) -> ParsedLyrics {
+pub fn parse_local_lrc_bytes(
+    track_id: &str,
+    bytes: &[u8],
+    source_type: LyricSourceType,
+) -> ParsedLyrics {
     parse_local_lyrics_bytes(track_id, bytes, Some("lrc"), source_type)
 }
 
@@ -351,10 +404,13 @@ pub fn merge_external_secondary_tracks(
     if trans_entries.is_empty() && roma_entries.is_empty() {
         return base;
     }
-    let mut merged = merge_secondary_timelines(base.lines, &trans_entries, &roma_entries, tolerance_ms);
+    let mut merged =
+        merge_secondary_timelines(base.lines, &trans_entries, &roma_entries, tolerance_ms);
     normalize_secondary_tracks(&mut merged);
     let has_translation = merged.iter().any(|l| {
-        l.translation.as_deref().is_some_and(|s| !s.trim().is_empty())
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
             || l.background_line
                 .as_ref()
                 .and_then(|bg| bg.translation.as_deref())
@@ -424,10 +480,13 @@ pub fn merge_external_secondary_lines(
     if trans_entries.is_empty() && roma_entries.is_empty() {
         return base;
     }
-    let mut merged = merge_secondary_timelines(base.lines, &trans_entries, &roma_entries, tolerance_ms);
+    let mut merged =
+        merge_secondary_timelines(base.lines, &trans_entries, &roma_entries, tolerance_ms);
     normalize_secondary_tracks(&mut merged);
     let has_translation = merged.iter().any(|l| {
-        l.translation.as_deref().is_some_and(|s| !s.trim().is_empty())
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
             || l.background_line
                 .as_ref()
                 .and_then(|bg| bg.translation.as_deref())
@@ -460,7 +519,9 @@ fn parse_with_format(
         LyricFormatHint::Qrc => word_formats::parse_qrc(track_id, text, source_type),
         LyricFormatHint::Lys => word_formats::parse_lys(track_id, text, source_type),
         LyricFormatHint::Yrc => parse_yrc(track_id, text, "", "", source_type, None),
-        LyricFormatHint::Eslrc => parse_lrc_bundle(track_id, text, "", "", source_type, None, "ESLRC"),
+        LyricFormatHint::Eslrc => {
+            parse_lrc_bundle(track_id, text, "", "", source_type, None, "ESLRC")
+        }
         LyricFormatHint::Lrc | LyricFormatHint::Auto => {
             parse_lrc_bundle(track_id, text, "", "", source_type, None, "LRC")
         }
@@ -525,8 +586,14 @@ fn try_parse_netease_json_export(
     };
     let yrc = extract_field("yrc");
     let lrc = extract_field("lrc");
-    let pure_music = obj.get("pureMusic").and_then(|v| v.as_bool()).unwrap_or(false)
-        || obj.get("nolyric").and_then(|v| v.as_bool()).unwrap_or(false);
+    let pure_music = obj
+        .get("pureMusic")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || obj
+            .get("nolyric")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
     if yrc.trim().is_empty() && lrc.trim().is_empty() && !pure_music {
         return None;
     }
@@ -540,7 +607,12 @@ fn try_parse_netease_json_export(
         yromalrc: extract_field("yromalrc"),
         is_pure_music: pure_music,
     };
-    Some(parse_netease_with_source(track_id, &raw, source_type, source_type))
+    Some(parse_netease_with_source(
+        track_id,
+        &raw,
+        source_type,
+        source_type,
+    ))
 }
 
 fn parse_yrc(
@@ -574,7 +646,9 @@ fn parse_yrc(
             }
             continue;
         };
-        let Ok(raw_line_start) = cap[1].parse::<i64>() else { continue };
+        let Ok(raw_line_start) = cap[1].parse::<i64>() else {
+            continue;
+        };
         let line_start = (raw_line_start + global_offset_ms).max(0);
         let line_dur = cap[2].parse::<i64>().unwrap_or(0).max(0);
         let body = &cap[3];
@@ -604,7 +678,12 @@ fn parse_yrc(
         }
         let words = normalize_words(parsed_words);
         let combined_text = if !words.is_empty() {
-            words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string()
+            words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_string()
         } else {
             body.trim().to_string()
         };
@@ -663,8 +742,14 @@ fn parse_yrc(
     normalize_secondary_tracks(&mut merged);
 
     let has_word_timing = merged.iter().any(|l| !l.words.is_empty());
-    let has_translation = merged.iter().any(|l| l.translation.as_deref().is_some_and(|s| !s.trim().is_empty()));
-    let has_romaji = merged.iter().any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
+    let has_translation = merged.iter().any(|l| {
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    });
+    let has_romaji = merged
+        .iter()
+        .any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
 
     ParsedLyrics {
         track_id: track_id.to_string(),
@@ -702,7 +787,9 @@ fn parse_lrc_bundle(
             .lines()
             .map(str::trim)
             .filter(|l| {
-                !l.is_empty() && !re_meta_tag().is_match(l) && !(l.starts_with('{') && l.ends_with('}'))
+                !l.is_empty()
+                    && !re_meta_tag().is_match(l)
+                    && !(l.starts_with('{') && l.ends_with('}'))
             })
             .map(ToString::to_string)
             .collect();
@@ -836,8 +923,14 @@ fn parse_lrc_bundle(
     normalize_secondary_tracks(&mut merged);
 
     let has_word_timing = merged.iter().any(|l| !l.words.is_empty());
-    let has_translation = merged.iter().any(|l| l.translation.as_deref().is_some_and(|s| !s.trim().is_empty()));
-    let has_romaji = merged.iter().any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
+    let has_translation = merged.iter().any(|l| {
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    });
+    let has_romaji = merged
+        .iter()
+        .any(|l| l.romaji.as_deref().is_some_and(|s| !s.trim().is_empty()));
 
     ParsedLyrics {
         track_id: track_id.to_string(),
@@ -898,7 +991,9 @@ pub(crate) fn parse_timed_lrc_entries(text: &str) -> (Vec<RawTimedEntry>, Vec<St
         }
 
         if is_inline_bracket_enhanced_line(trimmed, &matches) {
-            if let Some(entry) = parse_inline_bracket_enhanced_line(trimmed, &matches, global_offset_ms) {
+            if let Some(entry) =
+                parse_inline_bracket_enhanced_line(trimmed, &matches, global_offset_ms)
+            {
                 entries.push(entry);
             }
             continue;
@@ -907,7 +1002,8 @@ pub(crate) fn parse_timed_lrc_entries(text: &str) -> (Vec<RawTimedEntry>, Vec<St
         let raw_body = re_lrc_tag().replace_all(trimmed, "");
         if re_enhanced_word().is_match(&raw_body) {
             let base_ts = parse_lrc_tag_to_ms(&matches[0], global_offset_ms);
-            let (parsed_words, explicit_end) = parse_angle_enhanced_words(&raw_body, base_ts, global_offset_ms);
+            let (parsed_words, explicit_end) =
+                parse_angle_enhanced_words(&raw_body, base_ts, global_offset_ms);
             let normalized_words = normalize_words(parsed_words);
             let clean_text = normalized_words
                 .iter()
@@ -1008,7 +1104,9 @@ fn parse_inline_bracket_enhanced_line(
             line.len()
         };
         let segment = &line[text_start..text_end];
-        let next_start = matches.get(idx + 1).map(|m| parse_lrc_tag_to_ms(m, global_offset_ms));
+        let next_start = matches
+            .get(idx + 1)
+            .map(|m| parse_lrc_tag_to_ms(m, global_offset_ms));
         if !segment.is_empty() {
             let dur = next_start
                 .filter(|&ns| ns > cur_start)
@@ -1024,7 +1122,12 @@ fn parse_inline_bracket_enhanced_line(
         }
     }
     let normalized = normalize_words(raw_words);
-    let full_text = normalized.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string();
+    let full_text = normalized
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<String>()
+        .trim()
+        .to_string();
     if normalized.is_empty() || full_text.is_empty() {
         return None;
     }
@@ -1074,7 +1177,9 @@ fn parse_angle_enhanced_words(
             body.len()
         };
         let segment = &body[text_start..text_end];
-        let next_start = matches.get(idx + 1).map(|m| parse_lrc_tag_to_ms(m, global_offset_ms));
+        let next_start = matches
+            .get(idx + 1)
+            .map(|m| parse_lrc_tag_to_ms(m, global_offset_ms));
         if !segment.is_empty() {
             let dur = next_start
                 .filter(|&ns| ns > cur_start)
@@ -1149,7 +1254,9 @@ pub(crate) fn separate_leading_credits(
     let mut clean = Vec::with_capacity(lines.len());
     for line in lines {
         let is_leading_credit = line.start_ms <= 2000
-            && CREDIT_LINE_PREFIXES.iter().any(|p| line.text.starts_with(p))
+            && CREDIT_LINE_PREFIXES
+                .iter()
+                .any(|p| line.text.starts_with(p))
             && (line.text.contains(':') || line.text.contains('：'));
         if is_leading_credit {
             credits.push(line.text);
@@ -1321,7 +1428,10 @@ fn merge_secondary_timelines(
     primary
         .into_iter()
         .map(|mut line| {
-            let matched_trans = if line.translation.as_deref().is_none_or(|s| s.trim().is_empty())
+            let matched_trans = if line
+                .translation
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
                 && !trans_sorted.is_empty()
             {
                 find_nearest_entry(&trans_sorted, line.start_ms, tolerance_ms)
@@ -1396,16 +1506,22 @@ fn extract_json_credit(json_line: &str) -> Option<String> {
 
 // ===== Local Sidecar Lyrics Resolver =====
 
-pub const PRIMARY_SIDECAR_EXTENSIONS: [&str; 8] = ["ttml", "yrc", "lys", "qrc", "krc", "eslrc", "elrc", "lrc"];
-pub const TRANSLATION_SUFFIXES: [&str; 5] = [".ytlrc", ".tlyric", ".tr.lrc", ".trans.lrc", ".zh.lrc"];
+pub const PRIMARY_SIDECAR_EXTENSIONS: [&str; 8] =
+    ["ttml", "yrc", "lys", "qrc", "krc", "eslrc", "elrc", "lrc"];
+pub const TRANSLATION_SUFFIXES: [&str; 5] =
+    [".ytlrc", ".tlyric", ".tr.lrc", ".trans.lrc", ".zh.lrc"];
 pub const ROMAJI_SUFFIXES: [&str; 3] = [".yromalrc", ".romalrc", ".roma.lrc"];
 
 pub fn compute_sidecar_signature(audio_file: &Path) -> String {
-    let Some(parent) = audio_file.parent() else { return String::new() };
+    let Some(parent) = audio_file.parent() else {
+        return String::new();
+    };
     let Some(base_name) = audio_file.file_stem().and_then(|s| s.to_str()) else {
         return String::new();
     };
-    let Ok(entries) = fs::read_dir(parent) else { return String::new() };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return String::new();
+    };
     let mut relevant_suffixes: Vec<String> = PRIMARY_SIDECAR_EXTENSIONS
         .iter()
         .map(|e| format!(".{e}"))
@@ -1419,7 +1535,9 @@ pub fn compute_sidecar_signature(audio_file: &Path) -> String {
         if !path.is_file() {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
         let is_relevant = relevant_suffixes
             .iter()
             .any(|suf| name.eq_ignore_ascii_case(&format!("{base_name}{suf}")));
@@ -1479,7 +1597,9 @@ pub fn resolve_sidecar_for_audio_file(track_id: &str, audio_file: &Path) -> Opti
     let mut chosen_parsed: Option<ParsedLyrics> = None;
 
     for candidate in &primary_candidates {
-        let Ok(bytes) = fs::read(candidate) else { continue };
+        let Ok(bytes) = fs::read(candidate) else {
+            continue;
+        };
         let ext = candidate.extension().and_then(|s| s.to_str());
         let result = parse_local_lyrics_bytes(track_id, &bytes, ext, LyricSourceType::LocalSidecar);
         if !result.lines.is_empty() || result.is_pure_music {
@@ -1600,7 +1720,8 @@ mod tests {
                   [9400,4800](9400,850,0)二人(10250,700,0)だけの(11000,750,0)空が"
                 .to_string(),
             ytlrc: "[00:04.25]仿佛沉沦般 仿佛融化般\n[00:09.30]只属于两人的天空".to_string(),
-            yromalrc: "[00:04.20]shizumu you ni tokete\n[00:09.40]futari dake no sora ga".to_string(),
+            yromalrc: "[00:04.20]shizumu you ni tokete\n[00:09.40]futari dake no sora ga"
+                .to_string(),
             ..Default::default()
         };
         let parsed = parse_netease("ncm_1409311773", &raw, false);
@@ -1631,7 +1752,12 @@ mod tests {
                    [offset:+200]\n\
                    [1000,3000](1000,600,0)Hello (yeah)(1600,100,0) (1700,800,0)world\n\
                    [00:01.20]你好（耶）世界";
-        let parsed = parse_local_lyrics_bytes("local_yrc", yrc.as_bytes(), Some("yrc"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_yrc",
+            yrc.as_bytes(),
+            Some("yrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed.format_label.as_deref(), Some("YRC"));
         assert_eq!(parsed.display_source_badge(), "本地 YRC");
         assert!(parsed.has_word_timing);
@@ -1658,7 +1784,12 @@ mod tests {
             "ytlrc": { "lyric": "[00:02.00]Starry Sky" },
             "yromalrc": { "lyric": "[00:02.00]xing kong" }
         }"#;
-        let parsed = parse_local_lyrics_bytes("local_yrc_json", json_yrc.as_bytes(), Some("yrc"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_yrc_json",
+            json_yrc.as_bytes(),
+            Some("yrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert!(parsed.has_word_timing);
         assert!(parsed.has_translation);
         assert!(parsed.has_romaji);
@@ -1705,7 +1836,12 @@ mod tests {
   </body>
 </tt>"#;
 
-        let parsed = parse_local_lyrics_bytes("local_ttml", ttml.as_bytes(), Some("ttml"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_ttml",
+            ttml.as_bytes(),
+            Some("ttml"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed.format_label.as_deref(), Some("TTML"));
         assert_eq!(parsed.display_source_badge(), "本地 TTML");
         assert!(parsed.has_word_timing);
@@ -1754,7 +1890,12 @@ mod tests {
             <Lyric_1 LyricType=\"1\" LyricContent=\"[ti:晴天]&#10;[offset:+100]&#10;\
             [4000,2500]故(4000,400)事(4400,400)的(4800,300)&quot;小&quot;(5100,500)黄花(5600,900)&#10;\
             [7000,2000]普通逐行歌词\"/></LyricInfo></QrcInfos>";
-        let parsed = parse_local_lyrics_bytes("local_qrc_xml", qrc_xml.as_bytes(), Some("qrc"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_qrc_xml",
+            qrc_xml.as_bytes(),
+            Some("qrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed.format_label.as_deref(), Some("QRC"));
         assert_eq!(parsed.display_source_badge(), "本地 QRC");
         assert_eq!(parsed.lines.len(), 2);
@@ -1764,21 +1905,45 @@ mod tests {
         assert_eq!(parsed.lines[1].text, "普通逐行歌词");
 
         let compressed = deflate_zlib(qrc_xml.as_bytes());
-        let parsed_zlib = parse_local_lyrics_bytes("local_qrc_zlib", &compressed, Some("qrc"), LyricSourceType::LocalSidecar);
+        let parsed_zlib = parse_local_lyrics_bytes(
+            "local_qrc_zlib",
+            &compressed,
+            Some("qrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed_zlib.lines.len(), 2);
         assert_eq!(parsed_zlib.lines[0].text, "故事的\"小\"黄花");
 
         // Cloud QRC XML with literal CRLF line breaks + encrypted cloud QRC
         let cloud_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<QrcInfos><LyricInfo LyricCount=\"1\">\
             <Lyric_1 LyricType=\"1\" LyricContent=\"[ti:Sample]\n[offset:0]\r\n[1000,900]A &amp; (1000,300)B(1300,600)\n[3000,600]Go(3000,600)\"/></LyricInfo></QrcInfos>";
-        let cloud = parse_qq_music("qq_sample", 42, &QqMusicLyric { text: cloud_xml.to_string(), ..Default::default() });
+        let cloud = parse_qq_music(
+            "qq_sample",
+            42,
+            &QqMusicLyric {
+                text: cloud_xml.to_string(),
+                ..Default::default()
+            },
+        );
         assert_eq!(cloud.format_label.as_deref(), Some("QRC"));
-        assert_eq!(cloud.lines.iter().map(|l| l.start_ms).collect::<Vec<_>>(), vec![1000, 3000]);
+        assert_eq!(
+            cloud.lines.iter().map(|l| l.start_ms).collect::<Vec<_>>(),
+            vec![1000, 3000]
+        );
         assert_eq!(cloud.lines[0].text, "A & B");
 
-        let ciphertext = "d6a2be95d6447372846d5b9db9f7e78fb2c64c07079b6fa634ba44bfbfa0f5ebf8e00a48ee265cd5";
+        let ciphertext =
+            "d6a2be95d6447372846d5b9db9f7e78fb2c64c07079b6fa634ba44bfbfa0f5ebf8e00a48ee265cd5";
         let qrc = decode_qrc(ciphertext).unwrap();
-        let res = parse_qq_music("local_track", 42, &QqMusicLyric { text: qrc, translation: "[00:01.00]你好".to_string(), romaji: String::new() });
+        let res = parse_qq_music(
+            "local_track",
+            42,
+            &QqMusicLyric {
+                text: qrc,
+                translation: "[00:01.00]你好".to_string(),
+                romaji: String::new(),
+            },
+        );
         assert_eq!(res.source_type, LyricSourceType::QqMusic);
         assert_eq!(res.matched_song_id, Some(42));
         assert_eq!(res.lines[0].text, "Hello");
@@ -1795,7 +1960,12 @@ mod tests {
              [8000,2500]<0,400,0>二<400,600,0>人<1000,800,0>だけの"
         );
         let encrypted = encode_krc1_binary(plain_krc.as_bytes());
-        let parsed = parse_local_lyrics_bytes("local_krc", &encrypted, Some("krc"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_krc",
+            &encrypted,
+            Some("krc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed.format_label.as_deref(), Some("KRC"));
         assert_eq!(parsed.display_source_badge(), "本地 KRC");
         assert_eq!(parsed.lines.len(), 2);
@@ -1818,10 +1988,18 @@ mod tests {
             [00:12.00]This is word by word\n\
             [00:15.00]Hello <00:15.40>world\n\
             [00:20.00]天[00:20.30]青[00:20.60]色[00:21.10]";
-        let parsed = parse_local_lyrics_bytes("local_eslrc", eslrc.as_bytes(), Some("eslrc"), LyricSourceType::LocalSidecar);
+        let parsed = parse_local_lyrics_bytes(
+            "local_eslrc",
+            eslrc.as_bytes(),
+            Some("eslrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed.lines.len(), 3);
         assert_eq!(parsed.lines[0].text, "这是逐字");
-        assert_eq!(parsed.lines[0].translation.as_deref(), Some("This is word by word"));
+        assert_eq!(
+            parsed.lines[0].translation.as_deref(),
+            Some("This is word by word")
+        );
         assert_eq!(parsed.lines[0].words.len(), 4);
         assert_eq!(parsed.lines[1].text, "Hello world");
         assert_eq!(parsed.lines[2].text, "天青色");
@@ -1834,46 +2012,83 @@ mod tests {
             [6](standalone bg)(8000,900)\n\
             [00:01.00]你好（耶）\n\
             [00:04.00]对唱句";
-        let parsed_lys = parse_local_lyrics_bytes("local_lys", lys.as_bytes(), Some("lys"), LyricSourceType::LocalSidecar);
+        let parsed_lys = parse_local_lyrics_bytes(
+            "local_lys",
+            lys.as_bytes(),
+            Some("lys"),
+            LyricSourceType::LocalSidecar,
+        );
         assert_eq!(parsed_lys.lines.len(), 3);
-        assert_eq!(parsed_lys.lines[0].background_line.as_ref().unwrap().text, "(echo)");
+        assert_eq!(
+            parsed_lys.lines[0].background_line.as_ref().unwrap().text,
+            "(echo)"
+        );
         assert!(parsed_lys.lines[1].is_duet);
         assert!(parsed_lys.lines[2].is_background);
 
-        let (gbk_bytes, _, _) = encoding_rs::GB18030.encode("[00:12.00]Hello world\n[00:12.00]你好世界");
-        let parsed_gbk = parse_local_lrc_bytes("local_gbk", &gbk_bytes, LyricSourceType::LocalSidecar);
+        let (gbk_bytes, _, _) =
+            encoding_rs::GB18030.encode("[00:12.00]Hello world\n[00:12.00]你好世界");
+        let parsed_gbk =
+            parse_local_lrc_bytes("local_gbk", &gbk_bytes, LyricSourceType::LocalSidecar);
         assert_eq!(parsed_gbk.lines[0].text, "Hello world");
         assert_eq!(parsed_gbk.lines[0].translation.as_deref(), Some("你好世界"));
 
-        let pure = parse_local_lrc("local_pure", "[00:00.00]纯音乐，请欣赏", LyricSourceType::LocalSidecar);
+        let pure = parse_local_lrc(
+            "local_pure",
+            "[00:00.00]纯音乐，请欣赏",
+            LyricSourceType::LocalSidecar,
+        );
         assert!(pure.is_pure_music);
 
-        let plain = parse_local_lrc("local_plain", "第一句歌词\n第二句歌词", LyricSourceType::LocalSidecar);
+        let plain = parse_local_lrc(
+            "local_plain",
+            "第一句歌词\n第二句歌词",
+            LyricSourceType::LocalSidecar,
+        );
         assert!(!plain.is_synced);
         assert_eq!(plain.lines.len(), 2);
     }
 
     #[test]
     fn sidecar_resolver_prefers_word_timed_and_merges_companions() {
-        let dir = std::env::temp_dir().join(format!("busic_rust_lyrics_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("busic_rust_lyrics_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let audio = dir.join("Demo Track.flac");
         fs::write(&audio, b"stub").unwrap();
-        fs::write(dir.join("Demo Track.lrc"), "[00:04.20]沈むように溶けて\n[00:04.20]仿佛沉沦般融化").unwrap();
-        fs::write(dir.join("Demo Track.yrc"), "[4200,3000](4200,700,0)沈む(4900,800,0)ように(5700,900,0)溶けて").unwrap();
+        fs::write(
+            dir.join("Demo Track.lrc"),
+            "[00:04.20]沈むように溶けて\n[00:04.20]仿佛沉沦般融化",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("Demo Track.yrc"),
+            "[4200,3000](4200,700,0)沈む(4900,800,0)ように(5700,900,0)溶けて",
+        )
+        .unwrap();
 
         let sig_before = compute_sidecar_signature(&audio);
         let resolved = resolve_sidecar_for_audio_file("local_demo", &audio).unwrap();
         assert_eq!(resolved.format_label.as_deref(), Some("YRC"));
         assert!(resolved.has_word_timing);
         assert!(resolved.has_translation);
-        assert_eq!(resolved.lines[0].translation.as_deref(), Some("仿佛沉沦般融化"));
+        assert_eq!(
+            resolved.lines[0].translation.as_deref(),
+            Some("仿佛沉沦般融化")
+        );
 
-        fs::write(dir.join("Demo Track.yromalrc"), "[00:04.20]shizumu you ni tokete").unwrap();
+        fs::write(
+            dir.join("Demo Track.yromalrc"),
+            "[00:04.20]shizumu you ni tokete",
+        )
+        .unwrap();
         let resolved2 = resolve_sidecar_for_audio_file("local_demo", &audio).unwrap();
         assert!(resolved2.has_romaji);
-        assert_eq!(resolved2.lines[0].romaji.as_deref(), Some("shizumu you ni tokete"));
+        assert_eq!(
+            resolved2.lines[0].romaji.as_deref(),
+            Some("shizumu you ni tokete")
+        );
 
         let sig_after = compute_sidecar_signature(&audio);
         assert_ne!(sig_before, sig_after);
@@ -1890,7 +2105,10 @@ mod tests {
         let parsed = parse_local_lrc("jp_roma", lrc_roma, LyricSourceType::LocalSidecar);
         assert!(parsed.has_romaji);
         assert!(!parsed.has_translation);
-        assert_eq!(parsed.lines[0].romaji.as_deref(), Some("shizumu you ni tokete yuku you ni"));
+        assert_eq!(
+            parsed.lines[0].romaji.as_deref(),
+            Some("shizumu you ni tokete yuku you ni")
+        );
         assert_eq!(parsed.lines[0].translation, None);
 
         // 2. 3-line LRC with Original + Romaji + Chinese Translation
@@ -1903,33 +2121,56 @@ mod tests {
         let parsed3 = parse_local_lrc("jp_3", lrc_3, LyricSourceType::LocalSidecar);
         assert!(parsed3.has_romaji);
         assert!(parsed3.has_translation);
-        assert_eq!(parsed3.lines[0].romaji.as_deref(), Some("shizumu you ni tokete yuku you ni"));
-        assert_eq!(parsed3.lines[0].translation.as_deref(), Some("仿佛沉沦般 仿佛融化般"));
+        assert_eq!(
+            parsed3.lines[0].romaji.as_deref(),
+            Some("shizumu you ni tokete yuku you ni")
+        );
+        assert_eq!(
+            parsed3.lines[0].translation.as_deref(),
+            Some("仿佛沉沦般 仿佛融化般")
+        );
 
         // 3. NetEase `tlyric` accidentally holding Korean romanization while `romalrc` is empty
         let raw_ncm = NeteaseLyricRawResult {
             song_id: 999,
             lrc: "[00:10.00]사랑을 했다 우리가 만나\n[00:15.00]지우지 못할 추억이 됐다".to_string(),
-            tlyric: "[00:10.00]sarangeul haetta uriga manna\n[00:15.00]jiuji mothal chueogi dwaetta".to_string(),
+            tlyric:
+                "[00:10.00]sarangeul haetta uriga manna\n[00:15.00]jiuji mothal chueogi dwaetta"
+                    .to_string(),
             ..Default::default()
         };
         let parsed_kr = parse_netease("ncm_999", &raw_ncm, false);
         assert!(parsed_kr.has_romaji);
         assert!(!parsed_kr.has_translation);
-        assert_eq!(parsed_kr.lines[0].romaji.as_deref(), Some("sarangeul haetta uriga manna"));
+        assert_eq!(
+            parsed_kr.lines[0].romaji.as_deref(),
+            Some("sarangeul haetta uriga manna")
+        );
 
         // 4. Inline extra LRC in YRC with both Romaji and Translation
         let yrc_both = "[4200,5000](4200,700,0)沈む(4900,850,0)ように(5850,900,0)溶けて\n\
                         [00:04.20]仿佛沉沦般融化\n\
                         [00:04.20]shizumu you ni tokete";
-        let parsed_yrc = parse_local_lyrics_bytes("yrc_both", yrc_both.as_bytes(), Some("yrc"), LyricSourceType::LocalSidecar);
+        let parsed_yrc = parse_local_lyrics_bytes(
+            "yrc_both",
+            yrc_both.as_bytes(),
+            Some("yrc"),
+            LyricSourceType::LocalSidecar,
+        );
         assert!(parsed_yrc.has_romaji);
         assert!(parsed_yrc.has_translation);
-        assert_eq!(parsed_yrc.lines[0].translation.as_deref(), Some("仿佛沉沦般融化"));
-        assert_eq!(parsed_yrc.lines[0].romaji.as_deref(), Some("shizumu you ni tokete"));
+        assert_eq!(
+            parsed_yrc.lines[0].translation.as_deref(),
+            Some("仿佛沉沦般融化")
+        );
+        assert_eq!(
+            parsed_yrc.lines[0].romaji.as_deref(),
+            Some("shizumu you ni tokete")
+        );
 
         // 5. Partial selection copy helper
-        let copied = parsed3.to_copyable_text_for_indices(&[1], crate::model::LyricSecondaryMode::Both);
+        let copied =
+            parsed3.to_copyable_text_for_indices(&[1], crate::model::LyricSecondaryMode::Both);
         assert_eq!(
             copied,
             "二人だけの空が広がる夜に\nfutari dake no sora ga hirogaru yoru ni\n在只属于两人的天空展开的夜晚"

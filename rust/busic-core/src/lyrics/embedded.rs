@@ -16,7 +16,10 @@ pub fn read_embedded_lyrics_from_path(path: &Path) -> Option<String> {
     read_embedded_lyrics(&mut file, ext)
 }
 
-pub fn read_embedded_lyrics<R: Read + Seek>(reader: &mut R, extension: Option<&str>) -> Option<String> {
+pub fn read_embedded_lyrics<R: Read + Seek>(
+    reader: &mut R,
+    extension: Option<&str>,
+) -> Option<String> {
     let len = reader.seek(SeekFrom::End(0)).ok()?;
     if len < 16 {
         return None;
@@ -93,7 +96,10 @@ fn parse_vorbis_comment_block(data: &[u8]) -> Option<String> {
         }
         let comment_len = read_u32_le(data, pos) as usize;
         pos += 4;
-        if pos.checked_add(comment_len).is_none_or(|end| end > data.len()) {
+        if pos
+            .checked_add(comment_len)
+            .is_none_or(|end| end > data.len())
+        {
             break;
         }
         let comment = String::from_utf8_lossy(&data[pos..pos + comment_len]);
@@ -227,7 +233,12 @@ fn read_mp4_lyrics_atom<R: Read + Seek>(r: &mut R, total_len: u64) -> Option<Str
     scan_mp4_container(r, 0, total_len, 0)
 }
 
-fn scan_mp4_container<R: Read + Seek>(r: &mut R, start: u64, end: u64, depth: usize) -> Option<String> {
+fn scan_mp4_container<R: Read + Seek>(
+    r: &mut R,
+    start: u64,
+    end: u64,
+    depth: usize,
+) -> Option<String> {
     if depth > 8 {
         return None;
     }

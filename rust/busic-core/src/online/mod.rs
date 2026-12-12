@@ -21,7 +21,8 @@ pub struct OnlineSongSearchResult {
 pub fn search_online_songs(query: &str, limit: usize) -> OnlineSongSearchResult {
     let q1 = query.to_string();
     let q2 = query.to_string();
-    let ncm_handle = thread::spawn(move || NeteaseClient::global().search_songs(&q1, limit, 0).ok());
+    let ncm_handle =
+        thread::spawn(move || NeteaseClient::global().search_songs(&q1, limit, 0).ok());
     let qq_handle = thread::spawn(move || qqmusic::search_songs(&q2, limit).ok());
 
     let ncm_songs = ncm_handle.join().ok().flatten();
@@ -53,7 +54,10 @@ pub fn search_online_songs(query: &str, limit: usize) -> OnlineSongSearchResult 
             tracks.push(t.clone());
         }
     }
-    OnlineSongSearchResult { tracks, unavailable }
+    OnlineSongSearchResult {
+        tracks,
+        unavailable,
+    }
 }
 
 pub struct DefaultOnlineLyricsProvider;

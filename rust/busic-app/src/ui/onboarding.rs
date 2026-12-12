@@ -35,7 +35,13 @@ pub fn show_splash(ui: &mut Ui, theme: &BusicTheme) {
         theme.primary_container,
     );
     paint_scallop(ui.painter(), center, 44.0, 38.0, 8, rot, theme.primary);
-    paint_icon(ui.painter(), center, 36.0, Icon::MusicNote, theme.on_primary);
+    paint_icon(
+        ui.painter(),
+        center,
+        36.0,
+        Icon::MusicNote,
+        theme.on_primary,
+    );
 
     paint_bold_text(
         ui.painter(),
@@ -86,8 +92,8 @@ pub fn show_onboarding(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
         set_spring_state(&ctx, enter_id, 0.0, 0.0);
     }
 
-    let step_t = animate_spring_from(&ctx, enter_id, 0.0, 1.0, SpringSpec::DEFAULT_SPATIAL)
-        .clamp(0.0, 1.0);
+    let step_t =
+        animate_spring_from(&ctx, enter_id, 0.0, 1.0, SpringSpec::DEFAULT_SPATIAL).clamp(0.0, 1.0);
     let slide_dx = (1.0 - step_t) * 28.0 * dir_sign;
 
     let top_pad = state.insets.top.max(20.0) + 14.0;
@@ -163,15 +169,16 @@ pub fn show_onboarding(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
         let bsc = animate_spring(
             &ctx,
             Id::unique("onb_back_sc"),
-            if back_resp.is_pointer_button_down_on() { 0.94 } else { 1.0 },
+            if back_resp.is_pointer_button_down_on() {
+                0.94
+            } else {
+                1.0
+            },
             SpringSpec::FAST_SPATIAL,
         );
         let bdraw = Rect::from_center_size(back_rect.center(), back_rect.size() * bsc);
-        ui.painter().rect_filled(
-            bdraw,
-            CornerRadius::same(26),
-            theme.surface_container_high,
-        );
+        ui.painter()
+            .rect_filled(bdraw, CornerRadius::same(26), theme.surface_container_high);
         let back_lbl = state.t("上一步", "Back");
         paint_icon(
             ui.painter(),
@@ -207,7 +214,11 @@ pub fn show_onboarding(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
     let csc = animate_spring(
         &ctx,
         Id::unique("onb_cta_sc"),
-        if cta_resp.is_pointer_button_down_on() { 0.96 } else { 1.0 },
+        if cta_resp.is_pointer_button_down_on() {
+            0.96
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let cdraw = Rect::from_center_size(cta_rect.center(), cta_rect.size() * csc);
@@ -406,19 +417,28 @@ fn paint_step_permissions(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
             PermissionKind::Audio,
             Icon::MusicNote,
             state.t("读取本地音频", "Local Audio Access"),
-            state.t("扫描设备中的 FLAC / MP3 / M4A 歌曲与封面", "Scan local tracks and embedded covers"),
+            state.t(
+                "扫描设备中的 FLAC / MP3 / M4A 歌曲与封面",
+                "Scan local tracks and embedded covers",
+            ),
         ),
         (
             PermissionKind::Notification,
             Icon::Info,
             state.t("播放通知", "Playback Notifications"),
-            state.t("在状态栏与锁屏展示实时媒体播放控制", "Display live media controls on lock screen"),
+            state.t(
+                "在状态栏与锁屏展示实时媒体播放控制",
+                "Display live media controls on lock screen",
+            ),
         ),
         (
             PermissionKind::Bluetooth,
             Icon::Headphones,
             state.t("蓝牙耳机状态", "Bluetooth Audio"),
-            state.t("识别蓝牙耳机断开事件并自动暂停播放", "Auto-pause when Bluetooth headsets disconnect"),
+            state.t(
+                "识别蓝牙耳机断开事件并自动暂停播放",
+                "Auto-pause when Bluetooth headsets disconnect",
+            ),
         ),
     ];
 
@@ -483,7 +503,11 @@ fn paint_step_permissions(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
                         };
                         let (br, resp) = ui.allocate_exact_size(
                             vec2(68.0, 34.0),
-                            if granted { Sense::hover() } else { Sense::click() },
+                            if granted {
+                                Sense::hover()
+                            } else {
+                                Sense::click()
+                            },
                         );
                         ui.painter().rect_filled(
                             br,
@@ -584,9 +608,20 @@ fn paint_step_personalize(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (ir, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                paint_icon(ui.painter(), ir.center(), 17.0, Icon::Palette, theme.primary);
+                paint_icon(
+                    ui.painter(),
+                    ir.center(),
+                    17.0,
+                    Icon::Palette,
+                    theme.primary,
+                );
                 ui.add_space(6.0);
-                bold_label(ui, state.t("深浅色主题", "Appearance"), 14.8, theme.on_surface);
+                bold_label(
+                    ui,
+                    state.t("深浅色主题", "Appearance"),
+                    14.8,
+                    theme.on_surface,
+                );
             });
             ui.add_space(10.0);
             if let Some(mode) = connected_button_group(
@@ -613,16 +648,30 @@ fn paint_step_personalize(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (ir, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                paint_icon(ui.painter(), ir.center(), 17.0, Icon::Sparkles, theme.primary);
+                paint_icon(
+                    ui.painter(),
+                    ir.center(),
+                    17.0,
+                    Icon::Sparkles,
+                    theme.primary,
+                );
                 ui.add_space(6.0);
-                bold_label(ui, state.t("动态取色来源", "Color Source"), 14.8, theme.on_surface);
+                bold_label(
+                    ui,
+                    state.t("动态取色来源", "Color Source"),
+                    14.8,
+                    theme.on_surface,
+                );
             });
             ui.add_space(10.0);
             if let Some(src) = connected_button_group(
                 ui,
                 "onb_color_src",
                 &[
-                    (ThemeColorSource::Wallpaper, state.t("壁纸取色", "Wallpaper")),
+                    (
+                        ThemeColorSource::Wallpaper,
+                        state.t("壁纸取色", "Wallpaper"),
+                    ),
                     (ThemeColorSource::Artwork, state.t("专辑封面", "Artwork")),
                     (ThemeColorSource::Preset, state.t("预设色阶", "Preset")),
                 ],
@@ -640,14 +689,10 @@ fn paint_step_personalize(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
                         let [r, g, b] = seed.seed_rgb();
                         let col = Color32::from_rgb(r, g, b);
                         let selected = state.settings.color_seed == seed;
-                        let (sr, resp) =
-                            ui.allocate_exact_size(vec2(42.0, 42.0), Sense::click());
+                        let (sr, resp) = ui.allocate_exact_size(vec2(42.0, 42.0), Sense::click());
                         if selected {
-                            ui.painter().circle_stroke(
-                                sr.center(),
-                                20.0,
-                                Stroke::new(2.4, col),
-                            );
+                            ui.painter()
+                                .circle_stroke(sr.center(), 20.0, Stroke::new(2.4, col));
                         }
                         ui.painter().circle_filled(sr.center(), 16.0, col);
                         if selected {
@@ -749,11 +794,17 @@ fn paint_step_ready(
         }
     } else if state.platform.has_permission(PermissionKind::Audio) {
         state
-            .t("已授权音频读取 · 进入后自动扫描曲库", "Audio access ready · Library will scan on entry")
+            .t(
+                "已授权音频读取 · 进入后自动扫描曲库",
+                "Audio access ready · Library will scan on entry",
+            )
             .to_string()
     } else {
         state
-            .t("进入后随时可在首页探索或添加音乐源", "Explore music or add audio sources anytime")
+            .t(
+                "进入后随时可在首页探索或添加音乐源",
+                "Explore music or add audio sources anytime",
+            )
             .to_string()
     };
 
@@ -795,7 +846,8 @@ fn paint_step_header(
 ) {
     ui.add_space(6.0);
     let (ib, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
-    ui.painter().rect_filled(ib, CornerRadius::same(18), badge_bg);
+    ui.painter()
+        .rect_filled(ib, CornerRadius::same(18), badge_bg);
     paint_icon(ui.painter(), ib.center(), 24.0, icon, badge_fg);
     ui.add_space(16.0);
     bold_label(ui, title, 28.0, theme.on_surface);

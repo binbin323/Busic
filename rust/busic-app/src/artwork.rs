@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use busic_core::http::{sha256_prefix_hex, shared_agent};
-use egui::{Color32, ColorImage, Context, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode};
+use egui::{
+    Color32, ColorImage, Context, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode,
+};
 use image::imageops::FilterType;
 
 use crate::platform::SharedPlatform;
@@ -73,15 +75,9 @@ impl ArtworkCache {
         let mut changed = false;
         while let Ok(decoded) = self.rx.try_recv() {
             self.in_flight.remove(&decoded.key);
-            let img = ColorImage::from_rgba_unmultiplied(
-                [decoded.width, decoded.height],
-                &decoded.rgba,
-            );
-            let tex = ctx.load_texture(
-                format!("art:{}", decoded.key),
-                img,
-                TextureOptions::LINEAR,
-            );
+            let img =
+                ColorImage::from_rgba_unmultiplied([decoded.width, decoded.height], &decoded.rgba);
+            let tex = ctx.load_texture(format!("art:{}", decoded.key), img, TextureOptions::LINEAR);
             let blur_img = ColorImage::from_rgba_unmultiplied(
                 [decoded.blur_width, decoded.blur_height],
                 &decoded.blur_rgba,
@@ -92,11 +88,8 @@ impl ArtworkCache {
                 wrap_mode: TextureWrapMode::ClampToEdge,
                 mipmap_mode: None,
             };
-            let blurred_texture = ctx.load_texture(
-                format!("art_blur:{}", decoded.key),
-                blur_img,
-                blur_opts,
-            );
+            let blurred_texture =
+                ctx.load_texture(format!("art_blur:{}", decoded.key), blur_img, blur_opts);
             self.entries.insert(
                 decoded.key,
                 Some(CachedArtwork {
@@ -636,14 +629,20 @@ pub(crate) fn extract_multi_color_palette(
 
     let base = chosen
         .first()
-        .map(|(_, c)| [
-            ((c[0] as u16 + avg[0] as u16) / 2) as u8,
-            ((c[1] as u16 + avg[1] as u16) / 2) as u8,
-            ((c[2] as u16 + avg[2] as u16) / 2) as u8,
-        ])
+        .map(|(_, c)| {
+            [
+                ((c[0] as u16 + avg[0] as u16) / 2) as u8,
+                ((c[1] as u16 + avg[1] as u16) / 2) as u8,
+                ((c[2] as u16 + avg[2] as u16) / 2) as u8,
+            ]
+        })
         .unwrap_or(avg);
 
-    (best_rgb, avg, [base, blobs[0], blobs[1], blobs[2], blobs[3]])
+    (
+        best_rgb,
+        avg,
+        [base, blobs[0], blobs[1], blobs[2], blobs[3]],
+    )
 }
 
 #[inline]

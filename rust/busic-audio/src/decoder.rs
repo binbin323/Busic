@@ -66,7 +66,11 @@ impl BusicDecoder {
 
         let source: Box<dyn MediaSource> = match input {
             AudioInput::FilePath(path) => {
-                if let Some(ext) = path.extension().and_then(|e| e.to_str()).and_then(normalize_ext_hint) {
+                if let Some(ext) = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .and_then(normalize_ext_hint)
+                {
                     hint.with_extension(ext);
                     has_hint = true;
                 }
@@ -147,7 +151,9 @@ impl BusicDecoder {
                                 )
                                 .map_err(|e| format!("Unsupported or invalid audio format: {e}"))?
                         } else {
-                            return Err(format!("Unsupported or invalid audio format: {first_err}"));
+                            return Err(format!(
+                                "Unsupported or invalid audio format: {first_err}"
+                            ));
                         }
                     } else {
                         return Err(format!("Unsupported or invalid audio format: {first_err}"));
@@ -248,14 +254,10 @@ impl BusicDecoder {
                     pkt
                 }
                 Ok(None) => return Ok(DecodeStep::Eof),
-                Err(SymphoniaError::IoError(err))
-                    if err.kind() == io::ErrorKind::UnexpectedEof =>
-                {
+                Err(SymphoniaError::IoError(err)) if err.kind() == io::ErrorKind::UnexpectedEof => {
                     return Ok(DecodeStep::Eof);
                 }
-                Err(SymphoniaError::IoError(err))
-                    if err.kind() == io::ErrorKind::Interrupted =>
-                {
+                Err(SymphoniaError::IoError(err)) if err.kind() == io::ErrorKind::Interrupted => {
                     continue;
                 }
                 Err(SymphoniaError::ResetRequired) => {
@@ -271,9 +273,7 @@ impl BusicDecoder {
                     if self.info.duration_ms > 0
                         && self.last_position_ms + 3_000 >= self.info.duration_ms
                     {
-                        log::debug!(
-                            "Treating trailing demux errors near track end as EOF: {msg}"
-                        );
+                        log::debug!("Treating trailing demux errors near track end as EOF: {msg}");
                         return Ok(DecodeStep::Eof);
                     }
                     return Err(format!("Demux error: {msg}"));
@@ -299,9 +299,7 @@ impl BusicDecoder {
                     }
                     return Err(format!("Decode error: {msg}"));
                 }
-                Err(SymphoniaError::IoError(err))
-                    if err.kind() == io::ErrorKind::UnexpectedEof =>
-                {
+                Err(SymphoniaError::IoError(err)) if err.kind() == io::ErrorKind::UnexpectedEof => {
                     return Ok(DecodeStep::Eof);
                 }
                 Err(err) => return Err(format!("Decode error: {err}")),
@@ -376,7 +374,12 @@ fn format_badge_from_format(short_name: &str) -> String {
 }
 
 fn normalize_ext_hint(raw: &str) -> Option<&'static str> {
-    match raw.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+    match raw
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "flac" => Some("flac"),
         "mp3" => Some("mp3"),
         "m4a" | "mp4" => Some("m4a"),
@@ -499,7 +502,10 @@ fn parse_content_range(header: &str) -> (Option<u64>, Option<u64>) {
     (start, total)
 }
 
-fn build_audio_get(url: &str, range_offset: Option<u64>) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+fn build_audio_get(
+    url: &str,
+    range_offset: Option<u64>,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
     let mut req = stream_agent()
         .get(url)
         .header("User-Agent", STREAM_UA)
@@ -639,7 +645,8 @@ impl HttpMediaSource {
         }
 
         // 1. Extend contiguous prefix cache from 0
-        if offset == self.prefix_cache.len() as u64 && self.prefix_cache.len() < PREFIX_CACHE_LIMIT {
+        if offset == self.prefix_cache.len() as u64 && self.prefix_cache.len() < PREFIX_CACHE_LIMIT
+        {
             let keep = (PREFIX_CACHE_LIMIT - self.prefix_cache.len()).min(data.len());
             self.prefix_cache.extend_from_slice(&data[..keep]);
         }
@@ -683,7 +690,10 @@ impl HttpMediaSource {
                         let keep = avail.min(chunk.len());
                         tb.extend_from_slice(&chunk[..keep]);
                     }
-                    Some((ts, tb)) if chunk_offset >= *ts && chunk_offset + chunk.len() as u64 <= *ts + tb.len() as u64 => {
+                    Some((ts, tb))
+                        if chunk_offset >= *ts
+                            && chunk_offset + chunk.len() as u64 <= *ts + tb.len() as u64 =>
+                    {
                         // Already covered by tail cache
                     }
                     _ => {
@@ -938,9 +948,9 @@ impl Read for HttpMediaSource {
         if self.reader.is_some()
             && self.accept_ranges
             && self.pos > self.stream_pos.saturating_add(FORWARD_SKIP_THRESHOLD)
-            && self
-                .byte_len
-                .is_some_and(|total| self.pos < total && (total - self.pos) <= TAIL_CACHE_LIMIT as u64)
+            && self.byte_len.is_some_and(|total| {
+                self.pos < total && (total - self.pos) <= TAIL_CACHE_LIMIT as u64
+            })
         {
             if let Ok(true) = self.fetch_tail_into_cache(self.pos) {
                 if let Some(n) = self.try_read_cached(buf) {
@@ -1285,7 +1295,10 @@ mod tests {
 
     #[test]
     fn parse_content_range_handles_standard_and_unsatisfiable_headers() {
-        assert_eq!(parse_content_range("bytes 100-499/1000"), (Some(100), Some(1000)));
+        assert_eq!(
+            parse_content_range("bytes 100-499/1000"),
+            (Some(100), Some(1000))
+        );
         assert_eq!(parse_content_range("bytes 0-10/*"), (Some(0), None));
         assert_eq!(parse_content_range("bytes */4096"), (None, Some(4096)));
     }
@@ -1494,8 +1507,7 @@ mod tests {
             }
         });
 
-        let mut src =
-            HttpMediaSource::open(&format!("http://{addr}/no_range.bin"), None).unwrap();
+        let mut src = HttpMediaSource::open(&format!("http://{addr}/no_range.bin"), None).unwrap();
         let mut head = [0u8; 64];
         src.read_exact(&mut head).unwrap();
         assert_eq!(&head, &data[..64]);

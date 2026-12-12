@@ -30,114 +30,122 @@ pub fn show_netease_hub(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
             bottom: 0,
         })
         .show(ui, |ui| {
-            let back = top_bar(ui, state.t("网易云音乐", "NetEase Cloud Music"), theme, true, |ui| {
-                if icon_button(
-                    ui,
-                    40.0,
-                    Icon::Refresh,
-                    17.0,
-                    theme.surface_container_high,
-                    theme.on_surface,
-                )
-                .clicked()
-                {
-                    state.refresh_netease_account();
-                    state.refresh_netease_home();
-                }
-            });
+            let back = top_bar(
+                ui,
+                state.t("网易云音乐", "NetEase Cloud Music"),
+                theme,
+                true,
+                |ui| {
+                    if icon_button(
+                        ui,
+                        40.0,
+                        Icon::Refresh,
+                        17.0,
+                        theme.surface_container_high,
+                        theme.on_surface,
+                    )
+                    .clicked()
+                    {
+                        state.refresh_netease_account();
+                        state.refresh_netease_home();
+                    }
+                },
+            );
             if back {
                 state.go_back();
             }
 
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
 
-                tonal_card_frame(theme.primary_container, 26).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            if let Some(acc) = &state.netease_account {
-                                bold_label(ui, &acc.nickname, 19.0, theme.on_primary_container);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "UID {} · {} {}",
-                                        acc.user_id,
-                                        state.netease_liked_ids.len(),
-                                        state.t("首红心", "liked")
-                                    ))
-                                    .size(12.5)
-                                    .color(theme.on_primary_container.gamma_multiply(0.8)),
-                                );
-                            } else {
-                                bold_label(
+                    tonal_card_frame(theme.primary_container, 26).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                if let Some(acc) = &state.netease_account {
+                                    bold_label(ui, &acc.nickname, 19.0, theme.on_primary_container);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "UID {} · {} {}",
+                                            acc.user_id,
+                                            state.netease_liked_ids.len(),
+                                            state.t("首红心", "liked")
+                                        ))
+                                        .size(12.5)
+                                        .color(theme.on_primary_container.gamma_multiply(0.8)),
+                                    );
+                                } else {
+                                    bold_label(
+                                        ui,
+                                        state.t("未登录账号", "Not signed in"),
+                                        16.0,
+                                        theme.on_primary_container,
+                                    );
+                                }
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if state.netease_account.is_some() {
+                                    if filled_pill_button(
+                                        ui,
+                                        state.t("退出登录", "Sign Out"),
+                                        None,
+                                        theme.surface_container_lowest,
+                                        theme.on_surface,
+                                    )
+                                    .clicked()
+                                    {
+                                        state.logout_netease();
+                                    }
+                                } else if filled_pill_button(
                                     ui,
-                                    state.t("未登录账号", "Not signed in"),
-                                    16.0,
-                                    theme.on_primary_container,
-                                );
-                            }
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if state.netease_account.is_some() {
-                                if filled_pill_button(
-                                    ui,
-                                    state.t("退出登录", "Sign Out"),
+                                    state.t("去登录", "Sign In"),
                                     None,
-                                    theme.surface_container_lowest,
-                                    theme.on_surface,
+                                    theme.primary,
+                                    theme.on_primary,
                                 )
                                 .clicked()
                                 {
-                                    state.logout_netease();
+                                    state.show_netease_login_dialog = true;
+                                    state.start_netease_qr_login();
                                 }
-                            } else if filled_pill_button(
-                                ui,
-                                state.t("去登录", "Sign In"),
-                                None,
-                                theme.primary,
-                                theme.on_primary,
-                            )
-                            .clicked()
-                            {
-                                state.show_netease_login_dialog = true;
-                                state.start_netease_qr_login();
-                            }
+                            });
                         });
                     });
+
+                    ui.add_space(14.0);
+
+                    if filled_pill_button(
+                        ui,
+                        state.t("查看每日推荐 (30首)", "Daily 30 Recommendations"),
+                        Some(Icon::Sparkles),
+                        theme.tertiary_container,
+                        theme.on_tertiary_container,
+                    )
+                    .clicked()
+                    {
+                        state.navigate(Route::NeteaseDaily);
+                    }
+
+                    if !state.netease_playlists.is_empty() {
+                        ui.add_space(18.0);
+                        section_header(ui, state.t("我的歌单", "My Playlists"), None, theme);
+                        ui.add_space(8.0);
+                        let list = state.netease_playlists.clone();
+                        render_netease_playlist_list(ui, &list, state, theme);
+                    }
+
+                    if !state.netease_recommend_playlists.is_empty() {
+                        ui.add_space(20.0);
+                        section_header(ui, state.t("推荐歌单", "Recommended"), None, theme);
+                        ui.add_space(8.0);
+                        let list = state.netease_recommend_playlists.clone();
+                        render_netease_playlist_list(ui, &list, state, theme);
+                    }
+
+                    ui.add_space(bottom_pad);
                 });
-
-                ui.add_space(14.0);
-
-                if filled_pill_button(
-                    ui,
-                    state.t("查看每日推荐 (30首)", "Daily 30 Recommendations"),
-                    Some(Icon::Sparkles),
-                    theme.tertiary_container,
-                    theme.on_tertiary_container,
-                )
-                .clicked()
-                {
-                    state.navigate(Route::NeteaseDaily);
-                }
-
-                if !state.netease_playlists.is_empty() {
-                    ui.add_space(18.0);
-                    section_header(ui, state.t("我的歌单", "My Playlists"), None, theme);
-                    ui.add_space(8.0);
-                    let list = state.netease_playlists.clone();
-                    render_netease_playlist_list(ui, &list, state, theme);
-                }
-
-                if !state.netease_recommend_playlists.is_empty() {
-                    ui.add_space(20.0);
-                    section_header(ui, state.t("推荐歌单", "Recommended"), None, theme);
-                    ui.add_space(8.0);
-                    let list = state.netease_recommend_playlists.clone();
-                    render_netease_playlist_list(ui, &list, state, theme);
-                }
-
-                ui.add_space(bottom_pad);
-            });
         });
 }
 
@@ -158,10 +166,8 @@ fn render_netease_playlist_list(
         };
         ui.painter()
             .rect_filled(rect, segmented_item_radius(idx, len, 22, 6), bg);
-        let cover = Rect::from_center_size(
-            pos2(rect.left() + 33.0, rect.center().y),
-            vec2(46.0, 46.0),
-        );
+        let cover =
+            Rect::from_center_size(pos2(rect.left() + 33.0, rect.center().y), vec2(46.0, 46.0));
         paint_artwork_rect(
             ui,
             cover,
@@ -185,7 +191,12 @@ fn render_netease_playlist_list(
         ui.painter().text(
             pos2(cover.right() + 12.0, rect.center().y + 10.5),
             Align2::LEFT_CENTER,
-            format!("{} {} · {}", pl.track_count, state.t("首", "tracks"), pl.creator_name),
+            format!(
+                "{} {} · {}",
+                pl.track_count,
+                state.t("首", "tracks"),
+                pl.creator_name
+            ),
             font_regular(12.0),
             theme.on_surface_variant,
         );
@@ -251,38 +262,40 @@ pub fn show_netease_daily(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                let tracks = state.netease_daily_tracks.clone();
-                if tracks.is_empty() {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    let tracks = state.netease_daily_tracks.clone();
+                    if tracks.is_empty() {
+                        card_frame(theme, 24).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
                             RichText::new(state.t(
                                 "请先登录网易云音乐账号以获取个性化每日推荐。",
                                 "Sign in to NetEase Cloud Music for personalized Daily 30 tracks.",
                             ))
                             .color(theme.on_surface_variant),
                         );
-                        ui.add_space(12.0);
-                        if filled_pill_button(
-                            ui,
-                            state.t("登录账号", "Sign In"),
-                            None,
-                            theme.primary,
-                            theme.on_primary,
-                        )
-                        .clicked()
-                        {
-                            state.show_netease_login_dialog = true;
-                            state.start_netease_qr_login();
-                        }
-                    });
-                } else {
-                    render_segmented_tracks(ui, &tracks, state, theme);
-                }
-                ui.add_space(bottom_pad);
-            });
+                            ui.add_space(12.0);
+                            if filled_pill_button(
+                                ui,
+                                state.t("登录账号", "Sign In"),
+                                None,
+                                theme.primary,
+                                theme.on_primary,
+                            )
+                            .clicked()
+                            {
+                                state.show_netease_login_dialog = true;
+                                state.start_netease_qr_login();
+                            }
+                        });
+                    } else {
+                        render_segmented_tracks(ui, &tracks, state, theme);
+                    }
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -389,90 +402,93 @@ pub fn show_netease_playlist_detail(
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
 
-                // MD3 Hero Header Card — serves as the exact shared-element landing target for covers
-                tonal_card_frame(theme.surface_container_low, 28).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (art_r, _) = ui.allocate_exact_size(vec2(104.0, 104.0), Sense::hover());
-                        let cur_route = Route::NeteasePlaylistDetail(meta.clone());
-                        let flying = state.report_shared_dest_artwork(&cur_route, art_r, 22.0);
-                        if !flying {
-                            paint_artwork_rect(
-                                ui,
-                                art_r,
-                                22.0,
-                                meta.cover_url.as_deref(),
-                                None,
-                                None,
-                                palette_for_seed(&meta.name),
-                                &mut state.artwork,
-                            );
-                        }
-                        ui.add_space(12.0);
-                        let info_w = (ui.available_width() - 4.0).max(120.0);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(info_w);
-                            bold_label(ui, &meta.name, 18.0, theme.on_surface);
-                            ui.add_space(4.0);
-                            let cnt = if tracks.is_empty() {
-                                meta.track_count.max(0) as usize
-                            } else {
-                                tracks.len()
-                            };
-                            let sub = if meta.creator_name.trim().is_empty() {
-                                format!("{cnt} {}", state.t("首歌曲", "tracks"))
-                            } else {
-                                format!(
-                                    "{} · {cnt} {}",
-                                    meta.creator_name,
-                                    state.t("首", "tracks")
-                                )
-                            };
-                            ui.label(
-                                RichText::new(sub)
-                                    .size(12.8)
-                                    .color(theme.on_surface_variant),
-                            );
-                            ui.add_space(12.0);
-                            if !tracks.is_empty()
-                                && filled_pill_button(
+                    // MD3 Hero Header Card — serves as the exact shared-element landing target for covers
+                    tonal_card_frame(theme.surface_container_low, 28).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (art_r, _) =
+                                ui.allocate_exact_size(vec2(104.0, 104.0), Sense::hover());
+                            let cur_route = Route::NeteasePlaylistDetail(meta.clone());
+                            let flying = state.report_shared_dest_artwork(&cur_route, art_r, 22.0);
+                            if !flying {
+                                paint_artwork_rect(
                                     ui,
-                                    state.t("播放全部", "Play All"),
-                                    Some(Icon::Play),
-                                    theme.primary,
-                                    theme.on_primary,
-                                )
-                                .clicked()
-                            {
-                                state.play_track(tracks[0].clone(), tracks.clone());
+                                    art_r,
+                                    22.0,
+                                    meta.cover_url.as_deref(),
+                                    None,
+                                    None,
+                                    palette_for_seed(&meta.name),
+                                    &mut state.artwork,
+                                );
                             }
+                            ui.add_space(12.0);
+                            let info_w = (ui.available_width() - 4.0).max(120.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width(info_w);
+                                bold_label(ui, &meta.name, 18.0, theme.on_surface);
+                                ui.add_space(4.0);
+                                let cnt = if tracks.is_empty() {
+                                    meta.track_count.max(0) as usize
+                                } else {
+                                    tracks.len()
+                                };
+                                let sub = if meta.creator_name.trim().is_empty() {
+                                    format!("{cnt} {}", state.t("首歌曲", "tracks"))
+                                } else {
+                                    format!(
+                                        "{} · {cnt} {}",
+                                        meta.creator_name,
+                                        state.t("首", "tracks")
+                                    )
+                                };
+                                ui.label(
+                                    RichText::new(sub)
+                                        .size(12.8)
+                                        .color(theme.on_surface_variant),
+                                );
+                                ui.add_space(12.0);
+                                if !tracks.is_empty()
+                                    && filled_pill_button(
+                                        ui,
+                                        state.t("播放全部", "Play All"),
+                                        Some(Icon::Play),
+                                        theme.primary,
+                                        theme.on_primary,
+                                    )
+                                    .clicked()
+                                {
+                                    state.play_track(tracks[0].clone(), tracks.clone());
+                                }
+                            });
                         });
                     });
-                });
 
-                ui.add_space(14.0);
-                if tracks.is_empty() {
-                    if render_async_track_state_card(
-                        ui,
-                        is_loading,
-                        error.as_deref(),
-                        state.t("正在加载歌单曲目…", "Loading playlist tracks…"),
-                        state.t("歌单暂无歌曲", "No tracks in this playlist"),
-                        state.t("重试", "Retry"),
-                        state.t("刷新", "Refresh"),
-                        state.t("歌单加载失败", "Failed to load playlist"),
-                        theme,
-                    ) {
-                        state.load_netease_playlist_tracks(meta);
+                    ui.add_space(14.0);
+                    if tracks.is_empty() {
+                        if render_async_track_state_card(
+                            ui,
+                            is_loading,
+                            error.as_deref(),
+                            state.t("正在加载歌单曲目…", "Loading playlist tracks…"),
+                            state.t("歌单暂无歌曲", "No tracks in this playlist"),
+                            state.t("重试", "Retry"),
+                            state.t("刷新", "Refresh"),
+                            state.t("歌单加载失败", "Failed to load playlist"),
+                            theme,
+                        ) {
+                            state.load_netease_playlist_tracks(meta);
+                        }
+                    } else {
+                        render_segmented_tracks(ui, &tracks, state, theme);
                     }
-                } else {
-                    render_segmented_tracks(ui, &tracks, state, theme);
-                }
-                ui.add_space(bottom_pad);
-            });
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -507,88 +523,91 @@ pub fn show_netease_album_detail(
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
 
-                // MD3 Hero Header Card — serves as the exact shared-element landing target for covers
-                tonal_card_frame(theme.surface_container_low, 28).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (art_r, _) = ui.allocate_exact_size(vec2(104.0, 104.0), Sense::hover());
-                        let cur_route = Route::NeteaseAlbumDetail(meta.clone());
-                        let flying = state.report_shared_dest_artwork(&cur_route, art_r, 22.0);
-                        if !flying {
-                            paint_artwork_rect(
-                                ui,
-                                art_r,
-                                22.0,
-                                meta.cover_url.as_deref(),
-                                None,
-                                None,
-                                palette_for_seed(&meta.name),
-                                &mut state.artwork,
-                            );
-                        }
-                        ui.add_space(12.0);
-                        let info_w = (ui.available_width() - 4.0).max(120.0);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(info_w);
-                            bold_label(ui, &meta.name, 18.0, theme.on_surface);
-                            ui.add_space(4.0);
-                            let cnt = if tracks.is_empty() {
-                                meta.track_count.max(0) as usize
-                            } else {
-                                tracks.len()
-                            };
-                            let sub = if meta.artist.trim().is_empty() {
-                                format!("{cnt} {}", state.t("首歌曲", "tracks"))
-                            } else if cnt > 0 {
-                                format!("{} · {cnt} {}", meta.artist, state.t("首", "tracks"))
-                            } else {
-                                meta.artist.clone()
-                            };
-                            ui.label(
-                                RichText::new(sub)
-                                    .size(12.8)
-                                    .color(theme.on_surface_variant),
-                            );
-                            ui.add_space(12.0);
-                            if !tracks.is_empty()
-                                && filled_pill_button(
+                    // MD3 Hero Header Card — serves as the exact shared-element landing target for covers
+                    tonal_card_frame(theme.surface_container_low, 28).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (art_r, _) =
+                                ui.allocate_exact_size(vec2(104.0, 104.0), Sense::hover());
+                            let cur_route = Route::NeteaseAlbumDetail(meta.clone());
+                            let flying = state.report_shared_dest_artwork(&cur_route, art_r, 22.0);
+                            if !flying {
+                                paint_artwork_rect(
                                     ui,
-                                    state.t("播放专辑", "Play Album"),
-                                    Some(Icon::Play),
-                                    theme.primary,
-                                    theme.on_primary,
-                                )
-                                .clicked()
-                            {
-                                state.play_track(tracks[0].clone(), tracks.clone());
+                                    art_r,
+                                    22.0,
+                                    meta.cover_url.as_deref(),
+                                    None,
+                                    None,
+                                    palette_for_seed(&meta.name),
+                                    &mut state.artwork,
+                                );
                             }
+                            ui.add_space(12.0);
+                            let info_w = (ui.available_width() - 4.0).max(120.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width(info_w);
+                                bold_label(ui, &meta.name, 18.0, theme.on_surface);
+                                ui.add_space(4.0);
+                                let cnt = if tracks.is_empty() {
+                                    meta.track_count.max(0) as usize
+                                } else {
+                                    tracks.len()
+                                };
+                                let sub = if meta.artist.trim().is_empty() {
+                                    format!("{cnt} {}", state.t("首歌曲", "tracks"))
+                                } else if cnt > 0 {
+                                    format!("{} · {cnt} {}", meta.artist, state.t("首", "tracks"))
+                                } else {
+                                    meta.artist.clone()
+                                };
+                                ui.label(
+                                    RichText::new(sub)
+                                        .size(12.8)
+                                        .color(theme.on_surface_variant),
+                                );
+                                ui.add_space(12.0);
+                                if !tracks.is_empty()
+                                    && filled_pill_button(
+                                        ui,
+                                        state.t("播放专辑", "Play Album"),
+                                        Some(Icon::Play),
+                                        theme.primary,
+                                        theme.on_primary,
+                                    )
+                                    .clicked()
+                                {
+                                    state.play_track(tracks[0].clone(), tracks.clone());
+                                }
+                            });
                         });
                     });
-                });
 
-                ui.add_space(14.0);
-                if tracks.is_empty() {
-                    if render_async_track_state_card(
-                        ui,
-                        is_loading,
-                        error.as_deref(),
-                        state.t("正在加载专辑曲目…", "Loading album tracks…"),
-                        state.t("专辑暂无歌曲", "No tracks in this album"),
-                        state.t("重试", "Retry"),
-                        state.t("刷新", "Refresh"),
-                        state.t("专辑加载失败", "Failed to load album"),
-                        theme,
-                    ) {
-                        state.load_netease_album_tracks(meta);
+                    ui.add_space(14.0);
+                    if tracks.is_empty() {
+                        if render_async_track_state_card(
+                            ui,
+                            is_loading,
+                            error.as_deref(),
+                            state.t("正在加载专辑曲目…", "Loading album tracks…"),
+                            state.t("专辑暂无歌曲", "No tracks in this album"),
+                            state.t("重试", "Retry"),
+                            state.t("刷新", "Refresh"),
+                            state.t("专辑加载失败", "Failed to load album"),
+                            theme,
+                        ) {
+                            state.load_netease_album_tracks(meta);
+                        }
+                    } else {
+                        render_segmented_tracks(ui, &tracks, state, theme);
                     }
-                } else {
-                    render_segmented_tracks(ui, &tracks, state, theme);
-                }
-                ui.add_space(bottom_pad);
-            });
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -602,19 +621,25 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
             bottom: 0,
         })
         .show(ui, |ui| {
-            let back = top_bar(ui, state.t("QQ 音乐曲库", "QQ Music Library"), theme, true, |ui| {
-                if filled_pill_button(
-                    ui,
-                    state.t("账号", "Account"),
-                    None,
-                    theme.surface_container_high,
-                    theme.on_surface,
-                )
-                .clicked()
-                {
-                    state.show_qq_account_dialog = true;
-                }
-            });
+            let back = top_bar(
+                ui,
+                state.t("QQ 音乐曲库", "QQ Music Library"),
+                theme,
+                true,
+                |ui| {
+                    if filled_pill_button(
+                        ui,
+                        state.t("账号", "Account"),
+                        None,
+                        theme.surface_container_high,
+                        theme.on_surface,
+                    )
+                    .clicked()
+                    {
+                        state.show_qq_account_dialog = true;
+                    }
+                },
+            );
             if back {
                 state.go_back();
             }
@@ -654,94 +679,95 @@ pub fn show_qq_library(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) 
                     state.load_qq_playlist_tracks(first);
                 }
             }
-            ScrollArea::horizontal().id_salt("qq_pl_tabs").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    for pl in &playlists {
-                        let sel = state.qq_selected_dir_id == Some(pl.directory_id);
-                        if pill_button(ui, &pl.name, sel, theme).clicked() {
-                            state.load_qq_playlist_tracks(pl.clone());
+            ScrollArea::horizontal()
+                .id_salt("qq_pl_tabs")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for pl in &playlists {
+                            let sel = state.qq_selected_dir_id == Some(pl.directory_id);
+                            if pill_button(ui, &pl.name, sel, theme).clicked() {
+                                state.load_qq_playlist_tracks(pl.clone());
+                            }
                         }
-                    }
+                    });
                 });
-            });
 
             ui.add_space(12.0);
             ScrollArea::vertical()
                 .id_salt(("qq_tracks_scroll", state.qq_selected_dir_id))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                if let Some(dir_id) = state.qq_selected_dir_id {
-                    let selected_pl = playlists.iter().find(|p| p.directory_id == dir_id).cloned();
-                    let cached = state.qq_playlist_cache.contains_key(&dir_id);
-                    let mut is_loading = state.qq_playlist_loading.contains(&dir_id);
-                    let error = state.qq_playlist_errors.get(&dir_id).cloned();
-                    if !cached && !is_loading && error.is_none() {
-                        if let Some(pl) = selected_pl.clone() {
-                            state.load_qq_playlist_tracks(pl);
-                            is_loading = true;
-                        }
-                    }
-                    let tracks = state
-                        .qq_playlist_cache
-                        .get(&dir_id)
-                        .cloned()
-                        .unwrap_or_default();
-                    if tracks.is_empty() {
-                        if render_async_track_state_card(
-                            ui,
-                            is_loading,
-                            error.as_deref(),
-                            state.t("正在加载歌单…", "Loading playlist…"),
-                            state.t("歌单暂无歌曲", "No tracks in this playlist"),
-                            state.t("重试", "Retry"),
-                            state.t("刷新", "Refresh"),
-                            state.t("歌单加载失败", "Failed to load playlist"),
-                            theme,
-                        ) {
-                            if let Some(pl) = selected_pl {
+                    if let Some(dir_id) = state.qq_selected_dir_id {
+                        let selected_pl =
+                            playlists.iter().find(|p| p.directory_id == dir_id).cloned();
+                        let cached = state.qq_playlist_cache.contains_key(&dir_id);
+                        let mut is_loading = state.qq_playlist_loading.contains(&dir_id);
+                        let error = state.qq_playlist_errors.get(&dir_id).cloned();
+                        if !cached && !is_loading && error.is_none() {
+                            if let Some(pl) = selected_pl.clone() {
                                 state.load_qq_playlist_tracks(pl);
+                                is_loading = true;
                             }
                         }
-                    } else {
-                        if filled_pill_button(
-                            ui,
-                            state.t("播放全部", "Play All"),
-                            Some(Icon::Play),
-                            theme.primary,
-                            theme.on_primary,
-                        )
-                        .clicked()
-                        {
-                            state.play_track(tracks[0].clone(), tracks.clone());
+                        let tracks = state
+                            .qq_playlist_cache
+                            .get(&dir_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        if tracks.is_empty() {
+                            if render_async_track_state_card(
+                                ui,
+                                is_loading,
+                                error.as_deref(),
+                                state.t("正在加载歌单…", "Loading playlist…"),
+                                state.t("歌单暂无歌曲", "No tracks in this playlist"),
+                                state.t("重试", "Retry"),
+                                state.t("刷新", "Refresh"),
+                                state.t("歌单加载失败", "Failed to load playlist"),
+                                theme,
+                            ) {
+                                if let Some(pl) = selected_pl {
+                                    state.load_qq_playlist_tracks(pl);
+                                }
+                            }
+                        } else {
+                            if filled_pill_button(
+                                ui,
+                                state.t("播放全部", "Play All"),
+                                Some(Icon::Play),
+                                theme.primary,
+                                theme.on_primary,
+                            )
+                            .clicked()
+                            {
+                                state.play_track(tracks[0].clone(), tracks.clone());
+                            }
+                            ui.add_space(12.0);
+                            render_segmented_tracks(ui, &tracks, state, theme);
                         }
-                        ui.add_space(12.0);
-                        render_segmented_tracks(ui, &tracks, state, theme);
+                    } else if state.qq_loading {
+                        render_async_track_state_card(
+                            ui,
+                            true,
+                            None,
+                            state.t("正在加载歌单列表…", "Loading playlists…"),
+                            "",
+                            "",
+                            "",
+                            "",
+                            theme,
+                        );
                     }
-                } else if state.qq_loading {
-                    render_async_track_state_card(
-                        ui,
-                        true,
-                        None,
-                        state.t("正在加载歌单列表…", "Loading playlists…"),
-                        "",
-                        "",
-                        "",
-                        "",
-                        theme,
-                    );
-                }
-                ui.add_space(bottom_pad);
-            });
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
-pub fn show_netease_login_dialog(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
-    let title = state.t("登录网易云音乐", "NetEase Cloud Music Sign In").to_string();
+pub fn show_netease_login_dialog(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
+    let title = state
+        .t("登录网易云音乐", "NetEase Cloud Music Sign In")
+        .to_string();
     let dismissed = modal_bottom_sheet(
         ctx,
         "netease_login_sheet",
@@ -851,9 +877,7 @@ pub fn show_netease_login_dialog(
                                                 .to_string(),
                                         );
                                     }
-                                    let _ = state
-                                        .platform
-                                        .launch_package("com.netease.cloudmusic");
+                                    let _ = state.platform.launch_package("com.netease.cloudmusic");
                                 }
                             }
                         });
@@ -947,11 +971,7 @@ pub fn show_netease_login_dialog(
     }
 }
 
-pub fn show_qq_account_dialog(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
+pub fn show_qq_account_dialog(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
     let title = state.t("QQ 音乐账号", "QQ Music Account").to_string();
     let dismissed = modal_bottom_sheet(
         ctx,
@@ -964,7 +984,12 @@ pub fn show_qq_account_dialog(
             if let Some(sess) = state.qq_session.clone() {
                 tonal_card_frame(theme.tertiary_container, 24).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    bold_label(ui, &sess.account.nickname, 18.0, theme.on_tertiary_container);
+                    bold_label(
+                        ui,
+                        &sess.account.nickname,
+                        18.0,
+                        theme.on_tertiary_container,
+                    );
                     ui.label(
                         RichText::new(format!("ID: {}", sess.account.id))
                             .size(12.5)
@@ -1063,7 +1088,8 @@ pub fn show_qq_account_dialog(
                         )
                         .clicked()
                         {
-                            if let Some(uri) = state.platform.save_qr_to_gallery(&png, "busic_qq_qr")
+                            if let Some(uri) =
+                                state.platform.save_qr_to_gallery(&png, "busic_qq_qr")
                             {
                                 state.qq_login_ui.saved_qr_uri = Some(uri);
                                 state.show_toast(
@@ -1086,11 +1112,7 @@ pub fn show_qq_account_dialog(
     }
 }
 
-pub fn show_qq_playlist_picker(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
+pub fn show_qq_playlist_picker(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
     let Some(track) = state.qq_playlist_picker_track.clone() else {
         return;
     };
@@ -1158,10 +1180,8 @@ pub fn show_qq_playlist_picker(
             ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 for (idx, pl) in pls.iter().enumerate() {
-                    let (rect, resp) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), 54.0),
-                        Sense::click(),
-                    );
+                    let (rect, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
                     ui.painter().rect_filled(
                         rect,
                         segmented_item_radius(idx, len, 20, 6),
@@ -1181,16 +1201,16 @@ pub fn show_qq_playlist_picker(
                         let pl_name = pl.name.clone();
                         let trk = track.clone();
                         let tx = state.tx.clone();
-                        std::thread::spawn(move || match qqmusic::edit_playlist(
-                            &s, &pl_clone, &trk, true,
-                        ) {
-                            Ok(()) => {
-                                let _ = tx.send(WorkerEvent::QqActionDone(format!(
-                                    "已添加到「{pl_name}」"
-                                )));
-                            }
-                            Err(err) => {
-                                let _ = tx.send(WorkerEvent::QqError(err));
+                        std::thread::spawn(move || {
+                            match qqmusic::edit_playlist(&s, &pl_clone, &trk, true) {
+                                Ok(()) => {
+                                    let _ = tx.send(WorkerEvent::QqActionDone(format!(
+                                        "已添加到「{pl_name}」"
+                                    )));
+                                }
+                                Err(err) => {
+                                    let _ = tx.send(WorkerEvent::QqError(err));
+                                }
                             }
                         });
                         state.qq_playlist_picker_track = None;

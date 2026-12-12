@@ -56,7 +56,10 @@ impl ScriptCounts {
             } else if is_pinyin_tone_vowel(ch) {
                 c.latin += 1;
                 c.pinyin_tone_vowels += 1;
-                if matches!(ch, 'ā' | 'ī' | 'ū' | 'ē' | 'ō' | 'Ā' | 'Ī' | 'Ū' | 'Ē' | 'Ō') {
+                if matches!(
+                    ch,
+                    'ā' | 'ī' | 'ū' | 'ē' | 'ō' | 'Ā' | 'Ī' | 'Ū' | 'Ē' | 'Ō'
+                ) {
                     c.macron_vowels += 1;
                 }
             } else if ch.is_ascii_alphabetic() || is_latin_extended(ch) {
@@ -86,7 +89,10 @@ impl ScriptCounts {
     fn dominant_profile(&self) -> ScriptProfile {
         let total = self.total_letters().max(1);
         // Any meaningful Japanese Kana alongside Hanzi or alone indicates Japanese lyrics
-        if self.kana >= 2 && (self.kana * 10 >= total || self.kana >= self.hangul) && self.kana * 4 >= self.hangul {
+        if self.kana >= 2
+            && (self.kana * 10 >= total || self.kana >= self.hangul)
+            && self.kana * 4 >= self.hangul
+        {
             return ScriptProfile::Japanese;
         }
         if self.hangul >= 2 && self.hangul * 4 >= total {
@@ -168,7 +174,12 @@ pub fn classify_secondary_track(pairs: &[(&str, &str)]) -> SecondaryVerdict {
             line_non_shared_latin += 1;
         }
 
-        if pc.hanzi >= 2 && pc.kana == 0 && pc.hangul == 0 && line_non_shared_latin >= 2 && sc.hanzi == 0 {
+        if pc.hanzi >= 2
+            && pc.kana == 0
+            && pc.hangul == 0
+            && line_non_shared_latin >= 2
+            && sc.hanzi == 0
+        {
             total_pri_hanzi_on_latin_lines += pc.hanzi;
             total_sec_latin_words_on_hanzi_lines += line_non_shared_latin;
             hanzi_latin_line_pairs += 1;
@@ -211,7 +222,10 @@ pub fn classify_secondary_track(pairs: &[(&str, &str)]) -> SecondaryVerdict {
 
     // 3. Secondary is predominantly Chinese Hanzi (no Kana) -> semantic Translation
     //    (covers Japanese->ZH, Korean->ZH, English->ZH, Hokkien/Cantonese->Mandarin)
-    if sec_counts.hanzi >= 2 && sec_counts.hanzi * 2 >= sec_total && sec_counts.kana * 6 <= sec_counts.hanzi {
+    if sec_counts.hanzi >= 2
+        && sec_counts.hanzi * 2 >= sec_total
+        && sec_counts.kana * 6 <= sec_counts.hanzi
+    {
         return SecondaryVerdict {
             kind: SecondaryKind::Translation,
             high_confidence: true,
@@ -414,10 +428,16 @@ fn score_japanese_romaji_vs_english(
     contraction_tokens: usize,
 ) -> SecondaryVerdict {
     let n = tokens.len().max(1) as f32;
-    let mora_ok = tokens.iter().filter(|t| is_valid_japanese_romaji_token(t)).count() as f32;
+    let mora_ok = tokens
+        .iter()
+        .filter(|t| is_valid_japanese_romaji_token(t))
+        .count() as f32;
     let mora_ratio = mora_ok / n;
 
-    let jp_marker_hits = tokens.iter().filter(|t| is_japanese_romaji_marker(t)).count() as f32;
+    let jp_marker_hits = tokens
+        .iter()
+        .filter(|t| is_japanese_romaji_marker(t))
+        .count() as f32;
     let jp_marker_ratio = jp_marker_hits / n;
 
     let eng_stop = tokens.iter().filter(|t| is_english_stopword(t)).count() as f32;
@@ -472,12 +492,12 @@ fn score_japanese_romaji_vs_english(
     }
 }
 
-fn score_korean_roman_vs_english(
-    tokens: &[String],
-    contraction_tokens: usize,
-) -> SecondaryVerdict {
+fn score_korean_roman_vs_english(tokens: &[String], contraction_tokens: usize) -> SecondaryVerdict {
     let n = tokens.len().max(1) as f32;
-    let kr_ok = tokens.iter().filter(|t| is_valid_korean_roman_token(t)).count() as f32;
+    let kr_ok = tokens
+        .iter()
+        .filter(|t| is_valid_korean_roman_token(t))
+        .count() as f32;
     let kr_ratio = kr_ok / n;
 
     let kr_signature = tokens
@@ -492,7 +512,8 @@ fn score_korean_roman_vs_english(
     let non_kr_letters = tokens
         .iter()
         .filter(|t| {
-            t.bytes().any(|b| matches!(b, b'f' | b'v' | b'q' | b'x' | b'z'))
+            t.bytes()
+                .any(|b| matches!(b, b'f' | b'v' | b'q' | b'x' | b'z'))
                 || t.contains("th")
                 || t.contains("wh")
                 || t.contains("gh")
@@ -501,11 +522,9 @@ fn score_korean_roman_vs_english(
         .count() as f32
         / n;
 
-    let score = ((kr_ratio - 0.55) * 1.25
-        + kr_sig_ratio * 1.35
-        - eng_ratio * 1.85
-        - non_kr_letters * 1.30)
-        .clamp(-1.0, 1.0);
+    let score =
+        ((kr_ratio - 0.55) * 1.25 + kr_sig_ratio * 1.35 - eng_ratio * 1.85 - non_kr_letters * 1.30)
+            .clamp(-1.0, 1.0);
 
     if (kr_ratio >= 0.78 && kr_sig_ratio >= 0.22 && eng_ratio <= 0.10 && non_kr_letters <= 0.08)
         || (kr_ratio >= 0.85 && kr_signature >= 2.0 && eng_ratio <= 0.08)
@@ -551,7 +570,10 @@ fn score_chinese_phonetic_vs_english(
     let tone_digit_ratio = tone_digit_tokens as f32 / n;
 
     // 1. Explicit tone-marked Pinyin (wǒ ài nǐ) or tone-digit Jyutping/Pinyin/Tâi-lô (ngo5 dei6 jat1 hei2)
-    if non_macron_pinyin_tones >= 2 || total_pinyin_tones >= 3 || (tone_digit_tokens >= 2 && tone_digit_ratio >= 0.35) {
+    if non_macron_pinyin_tones >= 2
+        || total_pinyin_tones >= 3
+        || (tone_digit_tokens >= 2 && tone_digit_ratio >= 0.35)
+    {
         return SecondaryVerdict {
             kind: SecondaryKind::Romaji,
             high_confidence: true,
@@ -562,7 +584,10 @@ fn score_chinese_phonetic_vs_english(
     let pinyin_ok = tokens.iter().filter(|t| is_valid_pinyin_word(t)).count() as f32;
     let pinyin_ratio = pinyin_ok / n;
 
-    let jyut_ok = tokens.iter().filter(|t| is_valid_jyutping_syllable(t)).count() as f32;
+    let jyut_ok = tokens
+        .iter()
+        .filter(|t| is_valid_jyutping_syllable(t))
+        .count() as f32;
     let jyut_ratio = jyut_ok / n;
 
     let best_phonetic_ratio = pinyin_ratio.max(jyut_ratio);
@@ -580,7 +605,10 @@ fn score_chinese_phonetic_vs_english(
 
     // High-confidence untoned Pinyin (e.g. "wo dui ni xiang lai xiang qu" / "xing kong")
     // Require strong syllable validity + very low English stopword count
-    if pinyin_ratio >= 0.85 && eng_ratio <= 0.10 && (tokens.len() >= 2 && (count_ratio_ok || tokens.len() >= 4)) {
+    if pinyin_ratio >= 0.85
+        && eng_ratio <= 0.10
+        && (tokens.len() >= 2 && (count_ratio_ok || tokens.len() >= 4))
+    {
         return SecondaryVerdict {
             kind: SecondaryKind::Romaji,
             high_confidence: true,
@@ -597,8 +625,7 @@ fn score_chinese_phonetic_vs_english(
         };
     }
 
-    let score = ((best_phonetic_ratio - 0.65) * 1.35
-        + if count_ratio_ok { 0.22 } else { -0.15 }
+    let score = ((best_phonetic_ratio - 0.65) * 1.35 + if count_ratio_ok { 0.22 } else { -0.15 }
         - eng_ratio * 2.0)
         .clamp(-1.0, 1.0);
 
@@ -708,18 +735,53 @@ fn is_bopomofo(ch: char) -> bool {
 fn is_pinyin_tone_vowel(ch: char) -> bool {
     matches!(
         ch,
-        'ā' | 'á' | 'ǎ' | 'à'
-            | 'ē' | 'é' | 'ě' | 'è'
-            | 'ī' | 'í' | 'ǐ' | 'ì'
-            | 'ō' | 'ó' | 'ǒ' | 'ò'
-            | 'ū' | 'ú' | 'ǔ' | 'ù'
-            | 'ǖ' | 'ǘ' | 'ǚ' | 'ǜ'
-            | 'Ā' | 'Á' | 'Ǎ' | 'À'
-            | 'Ē' | 'É' | 'Ě' | 'È'
-            | 'Ī' | 'Í' | 'Ǐ' | 'Ì'
-            | 'Ō' | 'Ó' | 'Ǒ' | 'Ò'
-            | 'Ū' | 'Ú' | 'Ǔ' | 'Ù'
-            | 'Ǖ' | 'Ǘ' | 'Ǚ' | 'Ǜ'
+        'ā' | 'á'
+            | 'ǎ'
+            | 'à'
+            | 'ē'
+            | 'é'
+            | 'ě'
+            | 'è'
+            | 'ī'
+            | 'í'
+            | 'ǐ'
+            | 'ì'
+            | 'ō'
+            | 'ó'
+            | 'ǒ'
+            | 'ò'
+            | 'ū'
+            | 'ú'
+            | 'ǔ'
+            | 'ù'
+            | 'ǖ'
+            | 'ǘ'
+            | 'ǚ'
+            | 'ǜ'
+            | 'Ā'
+            | 'Á'
+            | 'Ǎ'
+            | 'À'
+            | 'Ē'
+            | 'É'
+            | 'Ě'
+            | 'È'
+            | 'Ī'
+            | 'Í'
+            | 'Ǐ'
+            | 'Ì'
+            | 'Ō'
+            | 'Ó'
+            | 'Ǒ'
+            | 'Ò'
+            | 'Ū'
+            | 'Ú'
+            | 'Ǔ'
+            | 'Ù'
+            | 'Ǖ'
+            | 'Ǘ'
+            | 'Ǚ'
+            | 'Ǜ'
     )
 }
 
@@ -772,10 +834,7 @@ fn is_valid_japanese_romaji_token(raw: &str) -> bool {
             i += 1;
             continue;
         }
-        if bytes[i] == b'm'
-            && i + 1 < len
-            && matches!(bytes[i + 1], b'b' | b'p' | b'm')
-        {
+        if bytes[i] == b'm' && i + 1 < len && matches!(bytes[i + 1], b'b' | b'p' | b'm') {
             i += 1;
             continue;
         }
@@ -787,55 +846,236 @@ fn is_valid_japanese_romaji_token(raw: &str) -> bool {
 fn is_jp_mora3(s: &str) -> bool {
     matches!(
         s,
-        "sha" | "shi" | "shu" | "she" | "sho"
-            | "cha" | "chi" | "chu" | "che" | "cho"
-            | "tsu" | "tsa" | "tsi" | "tse" | "tso"
-            | "kya" | "kyu" | "kyo" | "gya" | "gyu" | "gyo"
-            | "nya" | "nyu" | "nyo" | "hya" | "hyu" | "hyo"
-            | "bya" | "byu" | "byo" | "pya" | "pyu" | "pyo"
-            | "mya" | "myu" | "myo" | "rya" | "ryu" | "ryo"
-            | "sya" | "syu" | "syo" | "zya" | "zyu" | "zyo"
-            | "tya" | "tyu" | "tyo" | "dya" | "dyu" | "dyo"
-            | "jya" | "jyu" | "jyo" | "fya" | "fyu" | "fyo"
-            | "dzu" | "kwa" | "gwa"
+        "sha"
+            | "shi"
+            | "shu"
+            | "she"
+            | "sho"
+            | "cha"
+            | "chi"
+            | "chu"
+            | "che"
+            | "cho"
+            | "tsu"
+            | "tsa"
+            | "tsi"
+            | "tse"
+            | "tso"
+            | "kya"
+            | "kyu"
+            | "kyo"
+            | "gya"
+            | "gyu"
+            | "gyo"
+            | "nya"
+            | "nyu"
+            | "nyo"
+            | "hya"
+            | "hyu"
+            | "hyo"
+            | "bya"
+            | "byu"
+            | "byo"
+            | "pya"
+            | "pyu"
+            | "pyo"
+            | "mya"
+            | "myu"
+            | "myo"
+            | "rya"
+            | "ryu"
+            | "ryo"
+            | "sya"
+            | "syu"
+            | "syo"
+            | "zya"
+            | "zyu"
+            | "zyo"
+            | "tya"
+            | "tyu"
+            | "tyo"
+            | "dya"
+            | "dyu"
+            | "dyo"
+            | "jya"
+            | "jyu"
+            | "jyo"
+            | "fya"
+            | "fyu"
+            | "fyo"
+            | "dzu"
+            | "kwa"
+            | "gwa"
     )
 }
 
 fn is_jp_mora2(s: &str) -> bool {
     matches!(
         s,
-        "ka" | "ki" | "ku" | "ke" | "ko"
-            | "ga" | "gi" | "gu" | "ge" | "go"
-            | "sa" | "si" | "su" | "se" | "so"
-            | "za" | "zi" | "zu" | "ze" | "zo"
-            | "ja" | "ji" | "ju" | "je" | "jo"
-            | "ta" | "ti" | "tu" | "te" | "to"
-            | "da" | "di" | "du" | "de" | "do"
-            | "na" | "ni" | "nu" | "ne" | "no"
-            | "ha" | "hi" | "hu" | "he" | "ho"
-            | "fa" | "fi" | "fu" | "fe" | "fo"
-            | "ba" | "bi" | "bu" | "be" | "bo"
-            | "pa" | "pi" | "pu" | "pe" | "po"
-            | "ma" | "mi" | "mu" | "me" | "mo"
-            | "ya" | "yu" | "ye" | "yo"
-            | "ra" | "ri" | "ru" | "re" | "ro"
-            | "wa" | "wi" | "we" | "wo"
+        "ka" | "ki"
+            | "ku"
+            | "ke"
+            | "ko"
+            | "ga"
+            | "gi"
+            | "gu"
+            | "ge"
+            | "go"
+            | "sa"
+            | "si"
+            | "su"
+            | "se"
+            | "so"
+            | "za"
+            | "zi"
+            | "zu"
+            | "ze"
+            | "zo"
+            | "ja"
+            | "ji"
+            | "ju"
+            | "je"
+            | "jo"
+            | "ta"
+            | "ti"
+            | "tu"
+            | "te"
+            | "to"
+            | "da"
+            | "di"
+            | "du"
+            | "de"
+            | "do"
+            | "na"
+            | "ni"
+            | "nu"
+            | "ne"
+            | "no"
+            | "ha"
+            | "hi"
+            | "hu"
+            | "he"
+            | "ho"
+            | "fa"
+            | "fi"
+            | "fu"
+            | "fe"
+            | "fo"
+            | "ba"
+            | "bi"
+            | "bu"
+            | "be"
+            | "bo"
+            | "pa"
+            | "pi"
+            | "pu"
+            | "pe"
+            | "po"
+            | "ma"
+            | "mi"
+            | "mu"
+            | "me"
+            | "mo"
+            | "ya"
+            | "yu"
+            | "ye"
+            | "yo"
+            | "ra"
+            | "ri"
+            | "ru"
+            | "re"
+            | "ro"
+            | "wa"
+            | "wi"
+            | "we"
+            | "wo"
     )
 }
 
 fn is_japanese_romaji_marker(tok: &str) -> bool {
     matches!(
         tok,
-        "wa" | "ga" | "wo" | "ni" | "de" | "mo" | "kara" | "made" | "kimi" | "boku"
-            | "watashi" | "anata" | "kono" | "sono" | "ano" | "dake" | "nara" | "naraba"
-            | "shite" | "kure" | "imasu" | "desu" | "nai" | "iru" | "aru" | "koto" | "mono"
-            | "kokoro" | "sekai" | "sora" | "yoru" | "yume" | "mirai" | "hito" | "ima" | "mata"
-            | "zutto" | "kitto" | "motto" | "dakedo" | "dakara" | "soshite" | "sore" | "kore"
-            | "nani" | "doko" | "itsu" | "dare" | "demo" | "kedo" | "futari" | "hitori"
-            | "namida" | "hikari" | "kaze" | "hana" | "ame" | "hoshi" | "suki" | "aishiteru"
-            | "arigatou" | "sayonara" | "yasashii" | "kanashii" | "sabishii" | "tsuyoku"
-            | "kakeru" | "tokete" | "shizumu" | "yuku" | "iku" | "kuru" | "miru" | "kiku"
-            | "omoi" | "omou" | "wasure" | "mitsume" | "dakishime" | "tewo" | "koe" | "uta"
+        "wa" | "ga"
+            | "wo"
+            | "ni"
+            | "de"
+            | "mo"
+            | "kara"
+            | "made"
+            | "kimi"
+            | "boku"
+            | "watashi"
+            | "anata"
+            | "kono"
+            | "sono"
+            | "ano"
+            | "dake"
+            | "nara"
+            | "naraba"
+            | "shite"
+            | "kure"
+            | "imasu"
+            | "desu"
+            | "nai"
+            | "iru"
+            | "aru"
+            | "koto"
+            | "mono"
+            | "kokoro"
+            | "sekai"
+            | "sora"
+            | "yoru"
+            | "yume"
+            | "mirai"
+            | "hito"
+            | "ima"
+            | "mata"
+            | "zutto"
+            | "kitto"
+            | "motto"
+            | "dakedo"
+            | "dakara"
+            | "soshite"
+            | "sore"
+            | "kore"
+            | "nani"
+            | "doko"
+            | "itsu"
+            | "dare"
+            | "demo"
+            | "kedo"
+            | "futari"
+            | "hitori"
+            | "namida"
+            | "hikari"
+            | "kaze"
+            | "hana"
+            | "ame"
+            | "hoshi"
+            | "suki"
+            | "aishiteru"
+            | "arigatou"
+            | "sayonara"
+            | "yasashii"
+            | "kanashii"
+            | "sabishii"
+            | "tsuyoku"
+            | "kakeru"
+            | "tokete"
+            | "shizumu"
+            | "yuku"
+            | "iku"
+            | "kuru"
+            | "miru"
+            | "kiku"
+            | "omoi"
+            | "omou"
+            | "wasure"
+            | "mitsume"
+            | "dakishime"
+            | "tewo"
+            | "koe"
+            | "uta"
     )
 }
 
@@ -846,10 +1086,17 @@ fn is_valid_korean_roman_token(raw: &str) -> bool {
     if s.is_empty() || s.contains('\'') || !s.is_ascii() || s.len() > 28 {
         return false;
     }
-    if s.bytes().any(|b| matches!(b, b'f' | b'v' | b'q' | b'x' | b'z')) {
+    if s.bytes()
+        .any(|b| matches!(b, b'f' | b'v' | b'q' | b'x' | b'z'))
+    {
         return false;
     }
-    if s.contains("th") || s.contains("wh") || s.contains("gh") || s.contains("ph") || s.contains("ck") {
+    if s.contains("th")
+        || s.contains("wh")
+        || s.contains("gh")
+        || s.contains("ph")
+        || s.contains("ck")
+    {
         return false;
     }
 
@@ -861,7 +1108,9 @@ fn is_valid_korean_roman_token(raw: &str) -> bool {
         "yae", "yeo", "wae", "ae", "eo", "ye", "wa", "oe", "yo", "wo", "we", "wi", "yu", "eu",
         "ui", "oo", "ee", "a", "e", "o", "u", "i",
     ];
-    const CODAS: &[&str] = &["ng", "k", "n", "t", "l", "m", "p", "g", "d", "b", "s", "r", ""];
+    const CODAS: &[&str] = &[
+        "ng", "k", "n", "t", "l", "m", "p", "g", "d", "b", "s", "r", "",
+    ];
 
     let n = s.len();
     let mut dp = vec![false; n + 1];
@@ -924,11 +1173,42 @@ fn has_korean_roman_signature(tok: &str) -> bool {
     }
     matches!(
         tok,
-        "sarang" | "saranghae" | "geudae" | "uri" | "uriga" | "naega" | "niga" | "neoreul"
-            | "nareul" | "bogo" | "sipeo" | "manna" | "maeum" | "haneul" | "byeol" | "saram"
-            | "sesang" | "sigan" | "gieok" | "nunmul" | "gaseum" | "gajima" | "hajima"
-            | "geurae" | "jigeum" | "yeongwonhi" | "dasi" | "hamkke" | "honja" | "joha"
-            | "mianhae" | "gomawo" | "annyeong" | "ireohke" | "geureohke" | "eodiseo"
+        "sarang"
+            | "saranghae"
+            | "geudae"
+            | "uri"
+            | "uriga"
+            | "naega"
+            | "niga"
+            | "neoreul"
+            | "nareul"
+            | "bogo"
+            | "sipeo"
+            | "manna"
+            | "maeum"
+            | "haneul"
+            | "byeol"
+            | "saram"
+            | "sesang"
+            | "sigan"
+            | "gieok"
+            | "nunmul"
+            | "gaseum"
+            | "gajima"
+            | "hajima"
+            | "geurae"
+            | "jigeum"
+            | "yeongwonhi"
+            | "dasi"
+            | "hamkke"
+            | "honja"
+            | "joha"
+            | "mianhae"
+            | "gomawo"
+            | "annyeong"
+            | "ireohke"
+            | "geureohke"
+            | "eodiseo"
     )
 }
 
@@ -978,9 +1258,9 @@ fn is_valid_jyutping_syllable(raw: &str) -> bool {
     ];
     const FINALS: &[&str] = &[
         "oeng", "aang", "aai", "aau", "aam", "aan", "aap", "aat", "aak", "oek", "eoi", "eon",
-        "eot", "ang", "eng", "ing", "ong", "ung", "yun", "yut", "aa", "ai", "au", "am", "an",
-        "ap", "at", "ak", "ei", "eu", "em", "ep", "ek", "iu", "im", "in", "ip", "it", "ik", "oi",
-        "ou", "on", "ot", "ok", "oe", "ui", "un", "ut", "uk", "yu", "a", "e", "i", "o", "u",
+        "eot", "ang", "eng", "ing", "ong", "ung", "yun", "yut", "aa", "ai", "au", "am", "an", "ap",
+        "at", "ak", "ei", "eu", "em", "ep", "ek", "iu", "im", "in", "ip", "it", "ik", "oi", "ou",
+        "on", "ot", "ok", "oe", "ui", "un", "ut", "uk", "yu", "a", "e", "i", "o", "u",
     ];
     for &on in ONSETS {
         if let Some(rest) = s.strip_prefix(on) {
@@ -995,50 +1275,181 @@ fn is_valid_jyutping_syllable(raw: &str) -> bool {
 fn is_english_stopword(tok: &str) -> bool {
     matches!(
         tok,
-        "the" | "and" | "that" | "this" | "with" | "for" | "from" | "have" | "has" | "had"
-            | "are" | "was" | "were" | "been" | "being" | "will" | "would" | "could" | "should"
-            | "what" | "when" | "where" | "which" | "who" | "why" | "how" | "your" | "yours"
-            | "our" | "ours" | "their" | "theirs" | "his" | "her" | "hers" | "its" | "my" | "mine"
-            | "not" | "but" | "just" | "like" | "love" | "heart" | "time" | "know" | "feel"
-            | "never" | "always" | "every" | "about" | "into" | "through" | "over" | "under"
-            | "again" | "still" | "even" | "only" | "because" | "before" | "after" | "without"
-            | "within" | "between" | "world" | "night" | "light" | "dream" | "dreams" | "sky"
-            | "star" | "stars" | "starry" | "eyes" | "hand" | "hands" | "away" | "here" | "there"
-            | "come" | "back" | "want" | "need" | "make" | "take" | "give" | "keep" | "hold"
-            | "don't" | "can't" | "won't" | "i'm" | "you're" | "we're" | "they're" | "it's"
-            | "that's" | "there's" | "isn't" | "aren't" | "wasn't" | "didn't" | "doesn't"
-            | "word" | "words" | "song" | "think" | "thinking" | "miss" | "missing" | "falling"
-            | "melting" | "sinking" | "alone" | "together" | "forever" | "tonight" | "today"
-            | "tomorrow" | "yesterday" | "memory" | "memories" | "tears" | "smile" | "voice"
-            | "of" | "in" | "to" | "is" | "it" | "on" | "at" | "by" | "as" | "if" | "or"
+        "the"
+            | "and"
+            | "that"
+            | "this"
+            | "with"
+            | "for"
+            | "from"
+            | "have"
+            | "has"
+            | "had"
+            | "are"
+            | "was"
+            | "were"
+            | "been"
+            | "being"
+            | "will"
+            | "would"
+            | "could"
+            | "should"
+            | "what"
+            | "when"
+            | "where"
+            | "which"
+            | "who"
+            | "why"
+            | "how"
+            | "your"
+            | "yours"
+            | "our"
+            | "ours"
+            | "their"
+            | "theirs"
+            | "his"
+            | "her"
+            | "hers"
+            | "its"
+            | "my"
+            | "mine"
+            | "not"
+            | "but"
+            | "just"
+            | "like"
+            | "love"
+            | "heart"
+            | "time"
+            | "know"
+            | "feel"
+            | "never"
+            | "always"
+            | "every"
+            | "about"
+            | "into"
+            | "through"
+            | "over"
+            | "under"
+            | "again"
+            | "still"
+            | "even"
+            | "only"
+            | "because"
+            | "before"
+            | "after"
+            | "without"
+            | "within"
+            | "between"
+            | "world"
+            | "night"
+            | "light"
+            | "dream"
+            | "dreams"
+            | "sky"
+            | "star"
+            | "stars"
+            | "starry"
+            | "eyes"
+            | "hand"
+            | "hands"
+            | "away"
+            | "here"
+            | "there"
+            | "come"
+            | "back"
+            | "want"
+            | "need"
+            | "make"
+            | "take"
+            | "give"
+            | "keep"
+            | "hold"
+            | "don't"
+            | "can't"
+            | "won't"
+            | "i'm"
+            | "you're"
+            | "we're"
+            | "they're"
+            | "it's"
+            | "that's"
+            | "there's"
+            | "isn't"
+            | "aren't"
+            | "wasn't"
+            | "didn't"
+            | "doesn't"
+            | "word"
+            | "words"
+            | "song"
+            | "think"
+            | "thinking"
+            | "miss"
+            | "missing"
+            | "falling"
+            | "melting"
+            | "sinking"
+            | "alone"
+            | "together"
+            | "forever"
+            | "tonight"
+            | "today"
+            | "tomorrow"
+            | "yesterday"
+            | "memory"
+            | "memories"
+            | "tears"
+            | "smile"
+            | "voice"
+            | "of"
+            | "in"
+            | "to"
+            | "is"
+            | "it"
+            | "on"
+            | "at"
+            | "by"
+            | "as"
+            | "if"
+            | "or"
     )
 }
 
 /// Complete sorted table of canonical Mandarin Pinyin syllables (with `ü` normalized to `v`).
 const PINYIN_SYLLABLES: &[&str] = &[
-    "a", "ai", "an", "ang", "ao",
-    "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu",
-    "ca", "cai", "can", "cang", "cao", "ce", "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong", "chou", "chu", "chua", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci", "cong", "cou", "cu", "cuan", "cui", "cun", "cuo",
-    "da", "dai", "dan", "dang", "dao", "de", "dei", "den", "deng", "di", "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du", "duan", "dui", "dun", "duo",
-    "e", "ei", "en", "eng", "er",
-    "fa", "fan", "fang", "fei", "fen", "feng", "fiao", "fo", "fou", "fu",
-    "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong", "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo",
-    "ha", "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua", "huai", "huan", "huang", "hui", "hun", "huo",
-    "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju", "juan", "jue", "jun",
-    "ka", "kai", "kan", "kang", "kao", "ke", "kei", "ken", "keng", "kong", "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo",
-    "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia", "lian", "liang", "liao", "lie", "lin", "ling", "liu", "lo", "long", "lou", "lu", "luan", "lue", "lun", "luo", "lv", "lve",
-    "ma", "mai", "man", "mang", "mao", "me", "mei", "men", "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu",
-    "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni", "nian", "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nou", "nu", "nuan", "nue", "nun", "nuo", "nv", "nve",
-    "o", "ou",
-    "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian", "piao", "pie", "pin", "ping", "po", "pou", "pu",
-    "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong", "qiu", "qu", "quan", "que", "qun",
-    "ran", "rang", "rao", "re", "ren", "reng", "ri", "rong", "rou", "ru", "rua", "ruan", "rui", "run", "ruo",
-    "sa", "sai", "san", "sang", "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shei", "shen", "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo", "si", "song", "sou", "su", "suan", "sui", "sun", "suo",
-    "ta", "tai", "tan", "tang", "tao", "te", "tei", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan", "tui", "tun", "tuo",
-    "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu",
-    "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
-    "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan", "yue", "yun",
-    "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai", "zhan", "zhang", "zhao", "zhe", "zhei", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua", "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui", "zun", "zuo",
+    "a", "ai", "an", "ang", "ao", "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi",
+    "bian", "biao", "bie", "bin", "bing", "bo", "bu", "ca", "cai", "can", "cang", "cao", "ce",
+    "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong",
+    "chou", "chu", "chua", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci", "cong", "cou",
+    "cu", "cuan", "cui", "cun", "cuo", "da", "dai", "dan", "dang", "dao", "de", "dei", "den",
+    "deng", "di", "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du", "duan", "dui",
+    "dun", "duo", "e", "ei", "en", "eng", "er", "fa", "fan", "fang", "fei", "fen", "feng", "fiao",
+    "fo", "fou", "fu", "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong",
+    "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo", "ha", "hai", "han", "hang",
+    "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua", "huai", "huan", "huang", "hui",
+    "hun", "huo", "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju",
+    "juan", "jue", "jun", "ka", "kai", "kan", "kang", "kao", "ke", "kei", "ken", "keng", "kong",
+    "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo", "la", "lai", "lan", "lang",
+    "lao", "le", "lei", "leng", "li", "lia", "lian", "liang", "liao", "lie", "lin", "ling", "liu",
+    "lo", "long", "lou", "lu", "luan", "lue", "lun", "luo", "lv", "lve", "ma", "mai", "man",
+    "mang", "mao", "me", "mei", "men", "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu",
+    "mo", "mou", "mu", "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni", "nian",
+    "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nou", "nu", "nuan", "nue", "nun", "nuo",
+    "nv", "nve", "o", "ou", "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian",
+    "piao", "pie", "pin", "ping", "po", "pou", "pu", "qi", "qia", "qian", "qiang", "qiao", "qie",
+    "qin", "qing", "qiong", "qiu", "qu", "quan", "que", "qun", "ran", "rang", "rao", "re", "ren",
+    "reng", "ri", "rong", "rou", "ru", "rua", "ruan", "rui", "run", "ruo", "sa", "sai", "san",
+    "sang", "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shei",
+    "shen", "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun",
+    "shuo", "si", "song", "sou", "su", "suan", "sui", "sun", "suo", "ta", "tai", "tan", "tang",
+    "tao", "te", "tei", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan",
+    "tui", "tun", "tuo", "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu", "xi", "xia",
+    "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
+    "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan",
+    "yue", "yun", "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai",
+    "zhan", "zhang", "zhao", "zhe", "zhei", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua",
+    "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui",
+    "zun", "zuo",
 ];
 
 #[cfg(test)]
@@ -1048,22 +1459,36 @@ mod tests {
     #[test]
     fn pinyin_table_is_strictly_sorted() {
         for w in PINYIN_SYLLABLES.windows(2) {
-            assert!(w[0] < w[1], "PINYIN_SYLLABLES out of order: {} >= {}", w[0], w[1]);
+            assert!(
+                w[0] < w[1],
+                "PINYIN_SYLLABLES out of order: {} >= {}",
+                w[0],
+                w[1]
+            );
         }
     }
 
     #[test]
     fn distinguishes_japanese_romaji_furigana_and_translations() {
         let jp_roma = classify_secondary_track(&[
-            ("沈むように溶けてゆくように", "shizumu you ni tokete yuku you ni"),
-            ("二人だけの空が広がる夜に", "futari dake no sora ga hirogaru yoru ni"),
+            (
+                "沈むように溶けてゆくように",
+                "shizumu you ni tokete yuku you ni",
+            ),
+            (
+                "二人だけの空が広がる夜に",
+                "futari dake no sora ga hirogaru yoru ni",
+            ),
         ]);
         assert_eq!(jp_roma.kind, SecondaryKind::Romaji);
         assert!(jp_roma.high_confidence);
 
         let jp_kana = classify_secondary_track(&[
             ("沈むように溶けてゆくように", "しずむようにとけてゆくように"),
-            ("二人だけの空が広がる夜に", "ふたりだけのそらがひろがるよるに"),
+            (
+                "二人だけの空が広がる夜に",
+                "ふたりだけのそらがひろがるよるに",
+            ),
         ]);
         assert_eq!(jp_kana.kind, SecondaryKind::Romaji);
         assert!(jp_kana.high_confidence);
@@ -1076,8 +1501,14 @@ mod tests {
         assert!(jp_zh.high_confidence);
 
         let jp_en = classify_secondary_track(&[
-            ("沈むように溶けてゆくように", "Like sinking, like melting away"),
-            ("二人だけの空が広がる夜に", "Into the night where only our sky spreads"),
+            (
+                "沈むように溶けてゆくように",
+                "Like sinking, like melting away",
+            ),
+            (
+                "二人だけの空が広がる夜に",
+                "Into the night where only our sky spreads",
+            ),
         ]);
         assert_eq!(jp_en.kind, SecondaryKind::Translation);
         assert!(jp_en.high_confidence);
@@ -1094,7 +1525,10 @@ mod tests {
 
         let kr_en = classify_secondary_track(&[
             ("사랑을 했다 우리가 만나", "We fell in love when we met"),
-            ("지우지 못할 추억이 됐다", "It became a memory I can never erase"),
+            (
+                "지우지 못할 추억이 됐다",
+                "It became a memory I can never erase",
+            ),
         ]);
         assert_eq!(kr_en.kind, SecondaryKind::Translation);
         assert!(kr_en.high_confidence);
@@ -1117,7 +1551,10 @@ mod tests {
         assert!(zh_pinyin.high_confidence);
 
         let zh_jyut = classify_secondary_track(&[
-            ("喜欢你 那双眼动人", "hei2 fun1 nei5 naa5 soeng1 ngaan5 dung6 jan4"),
+            (
+                "喜欢你 那双眼动人",
+                "hei2 fun1 nei5 naa5 soeng1 ngaan5 dung6 jan4",
+            ),
             ("笑声更迷人", "siu3 sing1 gang3 mai4 jan4"),
         ]);
         assert_eq!(zh_jyut.kind, SecondaryKind::Romaji);

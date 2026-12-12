@@ -8,7 +8,10 @@ pub mod ui;
 use std::time::Instant;
 
 use egui::emath::TSTransform;
-use egui::{Align2, CentralPanel, Color32, CornerRadius, Frame, Id, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{
+    Align2, CentralPanel, Color32, CornerRadius, Frame, Id, Margin, Rect, Sense, Ui, UiBuilder,
+    pos2, vec2,
+};
 
 use crate::platform::SharedPlatform;
 use crate::state::{BusicState, CardRevealFade, Route, SharedBadgeShape, SharedElementOrigin};
@@ -147,7 +150,8 @@ impl eframe::App for BusicApp {
                     let s = egui::lerp(1.0f32..=0.952f32, smoothstep(0.0, 0.92, np_open_t));
                     let c = full.center().to_vec2();
                     let bg_tf = TSTransform::new(c * (1.0 - s), s);
-                    let mut host = ui.new_child(UiBuilder::new().id_salt("np_bg_host").max_rect(full));
+                    let mut host =
+                        ui.new_child(UiBuilder::new().id_salt("np_bg_host").max_rect(full));
                     host.with_visual_transform(bg_tf, |ui| {
                         ui.set_clip_rect(bg_tf.inverse() * full);
                         render_route_with_transitions(ui, &mut self.state, &theme, now_s);
@@ -352,9 +356,7 @@ fn render_route_content(ui: &mut Ui, route: &Route, state: &mut BusicState, them
         Route::OpenSourceLicenses => show_open_source_licenses(ui, state, theme),
         Route::NeteaseHub => show_netease_hub(ui, state, theme),
         Route::NeteaseDaily => show_netease_daily(ui, state, theme),
-        Route::NeteasePlaylistDetail(meta) => {
-            show_netease_playlist_detail(ui, meta, state, theme)
-        }
+        Route::NeteasePlaylistDetail(meta) => show_netease_playlist_detail(ui, meta, state, theme),
         Route::NeteaseAlbumDetail(meta) => show_netease_album_detail(ui, meta, state, theme),
         Route::QqMusicLibrary => show_qq_library(ui, state, theme),
     }
@@ -600,7 +602,11 @@ fn render_container_transform_fg(
 
     // Shared Element Hero 1: Flying cover artwork seamlessly bridging source card <-> detail header
     if let Some(art) = &orig.artwork {
-        let art_src_rect = if is_forward { art.launch_rect } else { art.rect };
+        let art_src_rect = if is_forward {
+            art.launch_rect
+        } else {
+            art.rect
+        };
         let dest_art = state
             .route_transition
             .as_ref()
@@ -732,7 +738,10 @@ fn render_shared_axis_fg(
     };
 
     let dst_center = full_rect.center() + vec2(dx, 0.0);
-    let fg_tf = TSTransform::new(dst_center.to_vec2() - full_rect.center().to_vec2() * scale, scale);
+    let fg_tf = TSTransform::new(
+        dst_center.to_vec2() - full_rect.center().to_vec2() * scale,
+        scale,
+    );
     let card_rect = Rect::from_center_size(dst_center, full_rect.size() * scale);
 
     // Subtle elevation shadow & crisp rounded page backing while sliding
@@ -853,9 +862,10 @@ mod tests {
         let mut out = ctx.run_ui(input.clone(), |ui| {
             CentralPanel::default().show(ui, |ui| {
                 let full = ui.max_rect();
-                idle_result = render_route_in_stable_scope(ui, full, root_id, None, None, 1.0, |c| {
-                    render_scroll(c, Some(420.0))
-                });
+                idle_result =
+                    render_route_in_stable_scope(ui, full, root_id, None, None, 1.0, |c| {
+                        render_scroll(c, Some(420.0))
+                    });
             });
         });
         out.textures_delta.clear();

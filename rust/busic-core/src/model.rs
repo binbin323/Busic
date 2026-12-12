@@ -429,13 +429,14 @@ impl AudioTrack {
 
     pub fn to_lyric_binding(&self) -> Option<LyricBinding> {
         match self.source {
-            TrackSource::Netease => self
-                .netease_song_id
-                .filter(|&id| id > 0)
-                .map(|song_id| LyricBinding {
-                    source: TrackSource::Netease,
-                    song_id,
-                }),
+            TrackSource::Netease => {
+                self.netease_song_id
+                    .filter(|&id| id > 0)
+                    .map(|song_id| LyricBinding {
+                        source: TrackSource::Netease,
+                        song_id,
+                    })
+            }
             TrackSource::QqMusic => self.qq_music_song_id().map(|song_id| LyricBinding {
                 source: TrackSource::QqMusic,
                 song_id,
@@ -548,11 +549,11 @@ impl Md3ColorSeed {
     pub const fn seed_rgb(self) -> [u8; 3] {
         match self {
             // Canonical Material Design 3 baseline seed hues (calm HCT Tonal Spot)
-            Self::Indigo => [65, 95, 145],  // MD3 Baseline Blue (#415F91)
-            Self::Coral => [143, 76, 56],   // MD3 Terracotta (#8F4C38)
-            Self::Mint => [59, 105, 57],    // MD3 Sage Green (#3B6939)
-            Self::Ocean => [0, 106, 106],   // MD3 Teal (#006A6A)
-            Self::Amber => [125, 87, 0],    // MD3 Warm Amber (#7D5700)
+            Self::Indigo => [65, 95, 145], // MD3 Baseline Blue (#415F91)
+            Self::Coral => [143, 76, 56],  // MD3 Terracotta (#8F4C38)
+            Self::Mint => [59, 105, 57],   // MD3 Sage Green (#3B6939)
+            Self::Ocean => [0, 106, 106],  // MD3 Teal (#006A6A)
+            Self::Amber => [125, 87, 0],   // MD3 Warm Amber (#7D5700)
         }
     }
 
@@ -584,6 +585,8 @@ pub struct PlaybackSettings {
     pub pause_on_noisy: bool,
     #[serde(default = "default_true")]
     pub handle_audio_focus: bool,
+    #[serde(default = "default_true")]
+    pub seamless_transition: bool,
     #[serde(default)]
     pub netease_quality: NeteaseQuality,
     #[serde(default)]
@@ -604,6 +607,7 @@ impl Default for PlaybackSettings {
         Self {
             pause_on_noisy: true,
             handle_audio_focus: true,
+            seamless_transition: true,
             netease_quality: NeteaseQuality::Exhigh,
             lyrics_settings: LyricsDisplaySettings::default(),
             theme_mode: ThemeMode::System,
@@ -800,7 +804,11 @@ pub struct ParsedLyrics {
 }
 
 impl ParsedLyrics {
-    pub fn empty(track_id: impl Into<String>, source_type: LyricSourceType, format_label: Option<&str>) -> Self {
+    pub fn empty(
+        track_id: impl Into<String>,
+        source_type: LyricSourceType,
+        format_label: Option<&str>,
+    ) -> Self {
         Self {
             track_id: track_id.into(),
             source_type,
@@ -843,7 +851,11 @@ impl ParsedLyrics {
         }
     }
 
-    pub fn to_copyable_text(&self, secondary_mode: LyricSecondaryMode, pure_music_title: &str) -> String {
+    pub fn to_copyable_text(
+        &self,
+        secondary_mode: LyricSecondaryMode,
+        pure_music_title: &str,
+    ) -> String {
         if self.is_pure_music {
             return pure_music_title.to_string();
         }
@@ -898,7 +910,8 @@ impl ParsedLyrics {
                         }
                     }
                     if show_trans {
-                        if let Some(tr) = bg.translation.as_deref().filter(|s| !s.trim().is_empty()) {
+                        if let Some(tr) = bg.translation.as_deref().filter(|s| !s.trim().is_empty())
+                        {
                             out.push('\n');
                             out.push_str(tr);
                         }
@@ -914,10 +927,18 @@ impl ParsedLyrics {
 pub enum LyricsLoadState {
     #[default]
     Idle,
-    Loading { track_id: String },
+    Loading {
+        track_id: String,
+    },
     Ready(ParsedLyrics),
-    Empty { track_id: String, reason: String },
-    Error { track_id: String, message: String },
+    Empty {
+        track_id: String,
+        reason: String,
+    },
+    Error {
+        track_id: String,
+        message: String,
+    },
 }
 
 // ===== Stem Separation Models =====
@@ -959,11 +980,17 @@ impl StemSeparationConfig {
         }
         if Self::is_close(self.vocal_gain, 0.0) && Self::is_close(self.accompaniment_gain, 1.0) {
             StemPreset::Accompaniment
-        } else if Self::is_close(self.vocal_gain, 1.0) && Self::is_close(self.accompaniment_gain, 0.0) {
+        } else if Self::is_close(self.vocal_gain, 1.0)
+            && Self::is_close(self.accompaniment_gain, 0.0)
+        {
             StemPreset::VocalsOnly
-        } else if Self::is_close(self.vocal_gain, 0.22) && Self::is_close(self.accompaniment_gain, 1.0) {
+        } else if Self::is_close(self.vocal_gain, 0.22)
+            && Self::is_close(self.accompaniment_gain, 1.0)
+        {
             StemPreset::KaraokeGuide
-        } else if Self::is_close(self.vocal_gain, 1.0) && Self::is_close(self.accompaniment_gain, 1.0) {
+        } else if Self::is_close(self.vocal_gain, 1.0)
+            && Self::is_close(self.accompaniment_gain, 1.0)
+        {
             StemPreset::Original
         } else {
             StemPreset::Custom
@@ -1102,12 +1129,24 @@ impl OpenSourceComponent {
 
     pub fn license_text(self) -> &'static str {
         match self {
-            Self::Egui => "egui / eframe is dual-licensed under the MIT License and Apache License, Version 2.0.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.",
-            Self::IconPark => "IconPark — Copyright (c) ByteDance.\n\nLicensed under the Apache License, Version 2.0 (the \"License\"); you may not use these icons except in compliance with the License.\n\nhttps://github.com/bytedance/IconPark",
-            Self::Resvg => "resvg is licensed under the Mozilla Public License, Version 2.0 (MPL-2.0); tiny-skia is licensed under the BSD 3-Clause License.\n\nhttps://github.com/linebender/resvg",
-            Self::Symphonia => "Symphonia is licensed under the Mozilla Public License, Version 2.0 (MPL-2.0).\n\nhttps://www.mozilla.org/en-US/MPL/2.0/",
-            Self::OnnxRuntime => "MIT License\n\nCopyright (c) Microsoft Corporation.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
-            Self::AndroidGameActivity => "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License.\n\nhttp://www.apache.org/licenses/LICENSE-2.0",
+            Self::Egui => {
+                "egui / eframe is dual-licensed under the MIT License and Apache License, Version 2.0.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software."
+            }
+            Self::IconPark => {
+                "IconPark — Copyright (c) ByteDance.\n\nLicensed under the Apache License, Version 2.0 (the \"License\"); you may not use these icons except in compliance with the License.\n\nhttps://github.com/bytedance/IconPark"
+            }
+            Self::Resvg => {
+                "resvg is licensed under the Mozilla Public License, Version 2.0 (MPL-2.0); tiny-skia is licensed under the BSD 3-Clause License.\n\nhttps://github.com/linebender/resvg"
+            }
+            Self::Symphonia => {
+                "Symphonia is licensed under the Mozilla Public License, Version 2.0 (MPL-2.0).\n\nhttps://www.mozilla.org/en-US/MPL/2.0/"
+            }
+            Self::OnnxRuntime => {
+                "MIT License\n\nCopyright (c) Microsoft Corporation.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+            }
+            Self::AndroidGameActivity => {
+                "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License.\n\nhttp://www.apache.org/licenses/LICENSE-2.0"
+            }
         }
     }
 }
@@ -1201,7 +1240,11 @@ mod tests {
             is_background: false,
             background_line: None,
         };
-        let lines = vec![mk(4000, 8000, "A"), mk(8000, 12000, "B"), mk(15000, 20000, "C")];
+        let lines = vec![
+            mk(4000, 8000, "A"),
+            mk(8000, 12000, "B"),
+            mk(15000, 20000, "C"),
+        ];
         assert_eq!(find_active_line_index(&lines, 0), -1);
         assert_eq!(find_active_line_index(&lines, 3999), -1);
         assert_eq!(find_active_line_index(&lines, 4000), 0);

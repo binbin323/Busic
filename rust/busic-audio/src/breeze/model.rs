@@ -170,17 +170,20 @@ impl BreezeModel {
 
     pub fn run(&mut self) -> Result<(), String> {
         let mut feed: Vec<(Cow<'_, str>, SessionInputValue<'_>)> = Vec::with_capacity(29);
-        let spec_tensor = TensorRef::from_array_view((
-            Self::SPECTRUM_SHAPE.as_slice(),
-            self.spectrum.as_slice(),
-        ))
-        .map_err(|e| format!("Failed to create input_1 tensor view: {e}"))?;
-        feed.push((Cow::Borrowed("input_1"), SessionInputValue::from(spec_tensor)));
+        let spec_tensor =
+            TensorRef::from_array_view((Self::SPECTRUM_SHAPE.as_slice(), self.spectrum.as_slice()))
+                .map_err(|e| format!("Failed to create input_1 tensor view: {e}"))?;
+        feed.push((
+            Cow::Borrowed("input_1"),
+            SessionInputValue::from(spec_tensor),
+        ));
 
         for state in &self.states {
             let tensor =
                 TensorRef::from_array_view((state.shape.as_slice(), state.data.as_slice()))
-                    .map_err(|e| format!("Failed to create {} tensor view: {e}", state.input_name))?;
+                    .map_err(|e| {
+                        format!("Failed to create {} tensor view: {e}", state.input_name)
+                    })?;
             feed.push((
                 Cow::Borrowed(state.input_name.as_str()),
                 SessionInputValue::from(tensor),

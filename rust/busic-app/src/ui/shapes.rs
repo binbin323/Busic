@@ -88,12 +88,10 @@ fn fluid_mesh_color_at(
     alpha: f32,
 ) -> Color32 {
     // 2-layer trigonometric curl-inspired domain warp creates organic liquid currents & ribbons
-    let wx = u
-        + 0.16 * (v * 3.4 + phase * 0.72).sin()
-        + 0.09 * ((u + v) * 4.8 - phase * 0.48).cos();
-    let wy = v
-        + 0.14 * (u * 3.2 - phase * 0.62).cos()
-        + 0.08 * ((u - v) * 4.2 + phase * 0.41).sin();
+    let wx =
+        u + 0.16 * (v * 3.4 + phase * 0.72).sin() + 0.09 * ((u + v) * 4.8 - phase * 0.48).cos();
+    let wy =
+        v + 0.14 * (u * 3.2 - phase * 0.62).cos() + 0.08 * ((u - v) * 4.2 + phase * 0.41).sin();
 
     // 4 swirling Gaussian fluid pigment pools with crisp color separation (prevents muddy center mixing)
     let d0 = (wx - orbs[0].0).powi(2) * 1.85 + (wy - orbs[0].1).powi(2) * 2.35;
@@ -120,9 +118,15 @@ fn fluid_mesh_color_at(
         let b1 = palette.blobs[1];
         let b2 = palette.blobs[2];
         let b3 = palette.blobs[3];
-        let pr = (b0.r() as f32 * w0 + b1.r() as f32 * w1 + b2.r() as f32 * w2 + b3.r() as f32 * w3) * inv;
-        let pg = (b0.g() as f32 * w0 + b1.g() as f32 * w1 + b2.g() as f32 * w2 + b3.g() as f32 * w3) * inv;
-        let pb = (b0.b() as f32 * w0 + b1.b() as f32 * w1 + b2.b() as f32 * w2 + b3.b() as f32 * w3) * inv;
+        let pr =
+            (b0.r() as f32 * w0 + b1.r() as f32 * w1 + b2.r() as f32 * w2 + b3.r() as f32 * w3)
+                * inv;
+        let pg =
+            (b0.g() as f32 * w0 + b1.g() as f32 * w1 + b2.g() as f32 * w2 + b3.g() as f32 * w3)
+                * inv;
+        let pb =
+            (b0.b() as f32 * w0 + b1.b() as f32 * w1 + b2.b() as f32 * w2 + b3.b() as f32 * w3)
+                * inv;
         let pigment = Color32::from_rgb(
             pr.round().clamp(0.0, 255.0) as u8,
             pg.round().clamp(0.0, 255.0) as u8,
@@ -179,10 +183,22 @@ pub fn paint_fluid_mesh_rounded(
     }
 
     let orbs = [
-        (0.24 + 0.24 * (phase * 0.61).sin(), 0.20 + 0.14 * (phase * 0.47).cos()),
-        (0.78 + 0.20 * (phase * 0.53 + 1.6).cos(), 0.30 + 0.18 * (phase * 0.43 + 0.9).sin()),
-        (0.30 + 0.24 * (phase * 0.49 + 3.1).cos(), 0.64 + 0.16 * (phase * 0.39 + 2.2).sin()),
-        (0.74 + 0.22 * (phase * 0.57 + 4.5).sin(), 0.74 + 0.14 * (phase * 0.45 + 3.4).cos()),
+        (
+            0.24 + 0.24 * (phase * 0.61).sin(),
+            0.20 + 0.14 * (phase * 0.47).cos(),
+        ),
+        (
+            0.78 + 0.20 * (phase * 0.53 + 1.6).cos(),
+            0.30 + 0.18 * (phase * 0.43 + 0.9).sin(),
+        ),
+        (
+            0.30 + 0.24 * (phase * 0.49 + 3.1).cos(),
+            0.64 + 0.16 * (phase * 0.39 + 2.2).sin(),
+        ),
+        (
+            0.74 + 0.22 * (phase * 0.57 + 4.5).sin(),
+            0.74 + 0.14 * (phase * 0.45 + 3.4).cos(),
+        ),
     ];
 
     let w = rect.width();
@@ -431,7 +447,8 @@ pub fn paint_home_ambient_aura(
     // keep the dark-mode ambient wash subtle by falling back to `secondary_container` if bright.
     let orb2_tint = if theme.dark {
         let tc = theme.tertiary_container;
-        let luma = (0.2126 * tc.r() as f32 + 0.7152 * tc.g() as f32 + 0.0722 * tc.b() as f32) / 255.0;
+        let luma =
+            (0.2126 * tc.r() as f32 + 0.7152 * tc.g() as f32 + 0.0722 * tc.b() as f32) / 255.0;
         if luma > 0.48 {
             theme.secondary_container
         } else {
@@ -522,7 +539,9 @@ pub fn paint_rounded_bottom_scrim(
         let xl = (card_rect.left() + inset).min(card_rect.center().x);
         let xr = (card_rect.right() - inset).max(card_rect.center().x);
         let t = ((y - y_top) / h).clamp(0.0, 1.0);
-        let alpha = (max_alpha as f32 * (0.35 + 0.65 * t) * t).round().clamp(0.0, 255.0) as u8;
+        let alpha = (max_alpha as f32 * (0.35 + 0.65 * t) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         rows.push((y, xl, xr, alpha));
     }
 
@@ -560,7 +579,8 @@ pub fn paint_wave_ribbon(
         let x = rect.left() + t * span;
         // Envelope gently tapers wave at left and right ends
         let env = (t * std::f32::consts::PI).sin().max(0.0).powf(0.65);
-        let y = cy + (x * freq - phase).sin() * amp * env
+        let y = cy
+            + (x * freq - phase).sin() * amp * env
             + (x * freq * 1.7 + phase * 0.6).cos() * amp * 0.28 * env;
         pts.push(pos2(x, y));
     }
@@ -592,9 +612,15 @@ pub fn paint_arc_ring(
     let sweep = frac * TAU;
     for i in 0..=segs {
         let a = start_a + (i as f32 / segs as f32) * sweep;
-        pts.push(pos2(center.x + a.cos() * radius, center.y + a.sin() * radius));
+        pts.push(pos2(
+            center.x + a.cos() * radius,
+            center.y + a.sin() * radius,
+        ));
     }
-    painter.add(Shape::line(pts.clone(), Stroke::new(stroke_w, active_color)));
+    painter.add(Shape::line(
+        pts.clone(),
+        Stroke::new(stroke_w, active_color),
+    ));
     if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
         painter.circle_filled(first, stroke_w * 0.5, active_color);
         painter.circle_filled(last, stroke_w * 0.5, active_color);
@@ -636,12 +662,7 @@ pub fn paint_top_scrim(painter: &Painter, rect: Rect, surface: Color32, opacity:
         return;
     }
     let mut mesh = Mesh::default();
-    let stops = [
-        (0.00f32, 255u8),
-        (0.58, 228),
-        (0.84, 110),
-        (1.00, 0),
-    ];
+    let stops = [(0.00f32, 255u8), (0.58, 228), (0.84, 110), (1.00, 0)];
     for (idx, (t, a)) in stops.iter().enumerate() {
         let y = rect.top() + rect.height() * *t;
         let alpha = (*a as f32 * op).round().clamp(0.0, 255.0) as u8;
@@ -662,12 +683,7 @@ pub fn paint_top_scrim(painter: &Painter, rect: Rect, surface: Color32, opacity:
 /// so scrolling content dissolves gracefully instead of clipping harshly behind the pills.
 pub fn paint_bottom_scrim(painter: &Painter, rect: Rect, surface: Color32) {
     let mut mesh = Mesh::default();
-    let stops = [
-        (0.00f32, 0u8),
-        (0.32, 95),
-        (0.65, 215),
-        (1.00, 255),
-    ];
+    let stops = [(0.00f32, 0u8), (0.32, 95), (0.65, 215), (1.00, 255)];
     for (idx, (t, a)) in stops.iter().enumerate() {
         let y = rect.top() + rect.height() * *t;
         let col = Color32::from_rgba_unmultiplied(surface.r(), surface.g(), surface.b(), *a);
@@ -767,10 +783,8 @@ pub fn paint_wavy_seekbar(
     // Inactive right track (sleek 4dp rounded bar + M3E right end-stop dot)
     let inactive_start = thumb_x + stop_gap;
     if inactive_start < right - 1.5 {
-        let inactive_rect = Rect::from_min_max(
-            pos2(inactive_start, cy - 2.0),
-            pos2(right, cy + 2.0),
-        );
+        let inactive_rect =
+            Rect::from_min_max(pos2(inactive_start, cy - 2.0), pos2(right, cy + 2.0));
         painter.rect_filled(inactive_rect, CornerRadius::same(2), inactive_color);
         painter.circle_filled(
             pos2(right - 2.0, cy),
@@ -789,10 +803,8 @@ pub fn paint_wavy_seekbar(
     if active_end > left + 1.5 {
         let sw = 3.8;
         if wave_amp.abs() < 0.12 {
-            let active_rect = Rect::from_min_max(
-                pos2(left, cy - sw * 0.5),
-                pos2(active_end, cy + sw * 0.5),
-            );
+            let active_rect =
+                Rect::from_min_max(pos2(left, cy - sw * 0.5), pos2(active_end, cy + sw * 0.5));
             painter.rect_filled(active_rect, CornerRadius::same(2), active_color);
         } else {
             let span = active_end - left;
@@ -904,12 +916,8 @@ pub fn paint_rounded_progress_wash(
         }
     }
 
-    let edge_zero = Color32::from_rgba_unmultiplied(
-        fill_color.r(),
-        fill_color.g(),
-        fill_color.b(),
-        0,
-    );
+    let edge_zero =
+        Color32::from_rgba_unmultiplied(fill_color.r(), fill_color.g(), fill_color.b(), 0);
 
     let mut mesh = Mesh::default();
     for (idx, &y) in ys.iter().enumerate() {
@@ -936,7 +944,11 @@ pub fn paint_rounded_progress_wash(
             * wave_amp
             * prog_env
             * y_env;
-        let wave_dx = if wave_dx_raw.is_finite() { wave_dx_raw } else { 0.0 };
+        let wave_dx = if wave_dx_raw.is_finite() {
+            wave_dx_raw
+        } else {
+            0.0
+        };
 
         let x_edge = (x_prog + wave_dx).clamp(x_min, x_max);
         let x_solid = (x_edge - feather * 0.65).clamp(x_min, x_edge);
@@ -1144,7 +1156,8 @@ mod tests {
             assert_ne!(light_fluid.blobs[0], light_fluid.blobs[1]);
             assert_ne!(dark_fluid.blobs[0], dark_fluid.blobs[1]);
             // Light mode must brighten base & blobs; Dark mode must deepen them
-            let luma = |c: Color32| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
+            let luma =
+                |c: Color32| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
             assert!(luma(light_fluid.base) > 210.0);
             assert!(luma(dark_fluid.base) < 55.0);
             for i in 0..4 {

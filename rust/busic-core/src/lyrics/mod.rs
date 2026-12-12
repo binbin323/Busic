@@ -66,12 +66,11 @@ impl LyricsRepository {
     ) -> Result<Option<ParsedLyrics>, String> {
         let cache_key = build_cache_key(&track.id, binding);
         let audio_file = if track.source == TrackSource::Local && binding.is_none() {
-            track.file_path.as_deref().map(PathBuf::from).or_else(|| {
-                track
-                    .uri
-                    .strip_prefix("file://")
-                    .map(PathBuf::from)
-            })
+            track
+                .file_path
+                .as_deref()
+                .map(PathBuf::from)
+                .or_else(|| track.uri.strip_prefix("file://").map(PathBuf::from))
         } else {
             None
         };
@@ -141,9 +140,12 @@ impl LyricsRepository {
                     match_from_netease(track, MIN_MATCH_SCORE_FALLBACK, false, provider)
                 }
             }
-            TrackSource::Local => {
-                resolve_local_track_lyrics(track, audio_file.as_deref(), embedded_override, provider)
-            }
+            TrackSource::Local => resolve_local_track_lyrics(
+                track,
+                audio_file.as_deref(),
+                embedded_override,
+                provider,
+            ),
             TrackSource::Online => {
                 match_from_netease(track, MIN_MATCH_SCORE_FALLBACK, false, provider)
             }
@@ -159,7 +161,10 @@ impl LyricsRepository {
 
     pub fn clear_cache_for_track(&self, track_id: &str, binding: Option<LyricBinding>) {
         let key = build_cache_key(track_id, binding);
-        self.memory.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        self.memory
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
         let _ = fs::remove_file(self.disk_file_for_key(&key));
     }
 
@@ -211,8 +216,8 @@ fn resolve_local_track_lyrics<P: OnlineLyricsProvider>(
         return sidecar;
     }
 
-    let embedded_raw = embedded_override
-        .or_else(|| audio_file.and_then(read_embedded_lyrics_from_path));
+    let embedded_raw =
+        embedded_override.or_else(|| audio_file.and_then(read_embedded_lyrics_from_path));
     let embedded = embedded_raw.and_then(|raw| {
         let parsed = parse_local_lyrics(
             &track.id,
@@ -245,7 +250,9 @@ fn resolve_local_track_lyrics<P: OnlineLyricsProvider>(
         return match_from_netease(track, MIN_MATCH_SCORE_FALLBACK, false, provider);
     };
 
-    if let Some(online_word) = match_from_netease(track, MIN_MATCH_SCORE_WORD_UPGRADE, true, provider) {
+    if let Some(online_word) =
+        match_from_netease(track, MIN_MATCH_SCORE_WORD_UPGRADE, true, provider)
+    {
         if online_word.has_word_timing {
             if !online_word.has_translation || !online_word.has_romaji {
                 return Some(merge_external_secondary_lines(online_word, &fallback, 450));

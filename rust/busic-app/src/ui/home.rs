@@ -1,9 +1,9 @@
 use busic_core::model::{ArtworkPalette, BusicBottomTab, palette_for_seed};
+use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 use egui::{
     Align2, Color32, CornerRadius, Id, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, Ui,
     UiBuilder, pos2, vec2,
 };
-use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 
 use crate::platform::PermissionKind;
 use crate::state::{
@@ -168,7 +168,10 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
     );
 
     // Soft kinetic OKLCH top ambient aura with vertical scroll parallax
-    let scroll_y = ctx.data(|d| d.get_temp::<f32>(Id::unique("home_scroll_y")).unwrap_or(0.0));
+    let scroll_y = ctx.data(|d| {
+        d.get_temp::<f32>(Id::unique("home_scroll_y"))
+            .unwrap_or(0.0)
+    });
     let prev_scroll_y = ctx.data(|d| {
         d.get_temp::<f32>(Id::unique("home_scroll_y_prev"))
             .unwrap_or(scroll_y)
@@ -283,12 +286,12 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             if let HomeAxisLock::Horizontal(cid) = gesture.lock {
                 ctx.data_mut(|d| {
                     let sid = cid.with("kscroll");
-                    let mut cs = d
-                        .get_temp::<CarouselScrollState>(sid)
-                        .unwrap_or(CarouselScrollState {
-                            last_time: now_s,
-                            ..Default::default()
-                        });
+                    let mut cs =
+                        d.get_temp::<CarouselScrollState>(sid)
+                            .unwrap_or(CarouselScrollState {
+                                last_time: now_s,
+                                ..Default::default()
+                            });
                     let step = (-ptr_delta.x).clamp(-140.0, 140.0);
                     let resisted = if cs.offset_x < 0.0 || cs.offset_x > cs.max_offset {
                         step * 0.34
@@ -317,18 +320,20 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             };
             ctx.data_mut(|d| {
                 let sid = cid.with("kscroll");
-                let mut cs = d
-                    .get_temp::<CarouselScrollState>(sid)
-                    .unwrap_or(CarouselScrollState {
-                        last_time: now_s,
-                        ..Default::default()
-                    });
+                let mut cs =
+                    d.get_temp::<CarouselScrollState>(sid)
+                        .unwrap_or(CarouselScrollState {
+                            last_time: now_s,
+                            ..Default::default()
+                        });
                 cs.vel_x = release_vel;
                 cs.last_time = now_s;
                 d.insert_temp(sid, cs);
             });
         } else if !gesture.moved_beyond_tap && gesture.lock == HomeAxisLock::Undecided {
-            if let (Some(orig), Some(rel)) = (gesture.press_origin, ptr_pos.or(gesture.press_origin)) {
+            if let (Some(orig), Some(rel)) =
+                (gesture.press_origin, ptr_pos.or(gesture.press_origin))
+            {
                 if (rel - orig).length() < 12.0 && find_carousel_at(orig).is_some() {
                     tap_release = Some((orig, rel));
                 }
@@ -387,22 +392,21 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
     }
 
     let scroll_out = vertical_scroll.show(ui, |ui| {
-            ui.add_space(state.insets.top + 10.0);
-            let local_tracks = state.filtered_local_tracks();
-            let hidden_key = state.hidden_source_card_key().map(|s| s.to_string());
+        ui.add_space(state.insets.top + 10.0);
+        let local_tracks = state.filtered_local_tracks();
+        let hidden_key = state.hidden_source_card_key().map(|s| s.to_string());
 
-            egui::Frame::new()
-                .inner_margin(Margin::symmetric(16, 0))
-                .show(ui, |ui| {
-                    // 1. Minimalist Kinetic Editorial Header (zero subtitle / tagline)
-                    {
-                        let a_hdr = e_header.clamp(0.0, 1.0);
-                        let hdr_dy = (1.0 - e_header) * 22.0;
-                        let hdr_w = ui.available_width();
-                        let (hdr_rect, _) =
-                            ui.allocate_exact_size(vec2(hdr_w, 48.0), Sense::hover());
+        egui::Frame::new()
+            .inner_margin(Margin::symmetric(16, 0))
+            .show(ui, |ui| {
+                // 1. Minimalist Kinetic Editorial Header (zero subtitle / tagline)
+                {
+                    let a_hdr = e_header.clamp(0.0, 1.0);
+                    let hdr_dy = (1.0 - e_header) * 22.0;
+                    let hdr_w = ui.available_width();
+                    let (hdr_rect, _) = ui.allocate_exact_size(vec2(hdr_w, 48.0), Sense::hover());
 
-                        if a_hdr > 0.02 {
+                    if a_hdr > 0.02 {
                         let word_pos = pos2(hdr_rect.left(), hdr_rect.center().y + hdr_dy);
                         let word_galley = ui.painter().layout_no_wrap(
                             "Busic".to_string(),
@@ -471,7 +475,8 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                                 },
                                 a_hdr,
                             );
-                            let pill_r = CornerRadius::same((draw_pill.height() * 0.5).round() as u8);
+                            let pill_r =
+                                CornerRadius::same((draw_pill.height() * 0.5).round() as u8);
                             ui.painter().rect_filled(draw_pill, pill_r, pill_bg);
                             paint_mini_live_bars(
                                 ui.painter(),
@@ -488,16 +493,12 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         // Right circular pure MD3 tonal Search & rotating-gear Settings buttons
                         let set_center =
                             pos2(hdr_rect.right() - 22.0, hdr_rect.center().y + hdr_dy);
-                        let src_center =
-                            pos2(set_center.x - 52.0, hdr_rect.center().y + hdr_dy);
+                        let src_center = pos2(set_center.x - 52.0, hdr_rect.center().y + hdr_dy);
                         let hdr_btn_bg = theme.surface_container_high;
 
                         let src_rect = Rect::from_center_size(src_center, vec2(44.0, 44.0));
-                        let src_resp = ui.interact(
-                            src_rect,
-                            Id::unique("home_hdr_search"),
-                            Sense::click(),
-                        );
+                        let src_resp =
+                            ui.interact(src_rect, Id::unique("home_hdr_search"), Sense::click());
                         let src_sc = animate_spring(
                             &ctx,
                             Id::unique("home_hdr_search_sc"),
@@ -525,11 +526,8 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         }
 
                         let set_rect = Rect::from_center_size(set_center, vec2(44.0, 44.0));
-                        let set_resp = ui.interact(
-                            set_rect,
-                            Id::unique("home_hdr_settings"),
-                            Sense::click(),
-                        );
+                        let set_resp =
+                            ui.interact(set_rect, Id::unique("home_hdr_settings"), Sense::click());
                         let set_sc = animate_spring(
                             &ctx,
                             Id::unique("home_hdr_settings_sc"),
@@ -567,91 +565,90 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         if set_resp.clicked() {
                             state.navigate(Route::Settings);
                         }
-                        }
                     }
+                }
 
-                    ui.add_space(16.0);
+                ui.add_space(16.0);
 
-                    // 2. Asymmetric MD3E Sculptural Bento Matrix (Local Hero + Daily & Favorites Stack)
-                    let local_count = local_tracks.len();
-                    let fav_count = state.favorite_tracks().len();
-                    let daily_count = state.netease_daily_tracks.len();
-                    let cur_is_fav = state
-                        .playback
-                        .current_track
-                        .as_ref()
-                        .map(|t| state.is_track_favorited(t))
-                        .unwrap_or(false);
+                // 2. Asymmetric MD3E Sculptural Bento Matrix (Local Hero + Daily & Favorites Stack)
+                let local_count = local_tracks.len();
+                let fav_count = state.favorite_tracks().len();
+                let daily_count = state.netease_daily_tracks.len();
+                let cur_is_fav = state
+                    .playback
+                    .current_track
+                    .as_ref()
+                    .map(|t| state.is_track_favorited(t))
+                    .unwrap_or(false);
 
-                    let avail = ui.available_width();
-                    let gap = 10.0;
-                    let bento_h = 192.0;
-                    let left_w = ((avail - gap) * 0.54).max(150.0);
-                    let right_w = (avail - gap - left_w).max(122.0);
-                    let stack_h = (bento_h - gap) * 0.5;
+                let avail = ui.available_width();
+                let gap = 10.0;
+                let bento_h = 192.0;
+                let left_w = ((avail - gap) * 0.54).max(150.0);
+                let right_w = (avail - gap - left_w).max(122.0);
+                let stack_h = (bento_h - gap) * 0.5;
 
-                    let (bento_rect, _) =
-                        ui.allocate_exact_size(vec2(avail, bento_h), Sense::hover());
+                let (bento_rect, _) = ui.allocate_exact_size(vec2(avail, bento_h), Sense::hover());
 
-                    // 2A. Left Tall Primary Hero Card: 本地音乐
-                    {
-                        let a_l = e_bento_l.clamp(0.0, 1.0);
-                        let slot = Rect::from_min_size(bento_rect.min, vec2(left_w, bento_h));
-                        let enter_dy = (1.0 - e_bento_l) * 38.0;
-                        let enter_sc = 0.88 + 0.12 * a_l;
+                // 2A. Left Tall Primary Hero Card: 本地音乐
+                {
+                    let a_l = e_bento_l.clamp(0.0, 1.0);
+                    let slot = Rect::from_min_size(bento_rect.min, vec2(left_w, bento_h));
+                    let enter_dy = (1.0 - e_bento_l) * 38.0;
+                    let enter_sc = 0.88 + 0.12 * a_l;
 
-                        let card_resp =
-                            ui.interact(slot, Id::unique("home_bento_local"), Sense::click());
-                        let action_center = pos2(slot.right() - 28.0, slot.top() + 28.0 + enter_dy);
-                        let action_rect = Rect::from_center_size(action_center, vec2(38.0, 38.0));
-                        let action_resp = ui.interact(
-                            action_rect,
-                            Id::unique("home_bento_local_act"),
-                            Sense::click(),
-                        );
+                    let card_resp =
+                        ui.interact(slot, Id::unique("home_bento_local"), Sense::click());
+                    let action_center = pos2(slot.right() - 28.0, slot.top() + 28.0 + enter_dy);
+                    let action_rect = Rect::from_center_size(action_center, vec2(38.0, 38.0));
+                    let action_resp = ui.interact(
+                        action_rect,
+                        Id::unique("home_bento_local_act"),
+                        Sense::click(),
+                    );
 
-                        let press_sc = animate_spring(
-                            &ctx,
-                            Id::unique("home_local_press_sc"),
-                            if card_resp.is_pointer_button_down_on()
-                                && !action_resp.is_pointer_button_down_on()
-                            {
-                                0.962
-                            } else {
-                                1.0
-                            },
-                            SpringSpec::FAST_SPATIAL,
-                        );
-                        let corner_r = animate_spring(
-                            &ctx,
-                            Id::unique("home_local_cr"),
-                            if card_resp.is_pointer_button_down_on()
-                                && !action_resp.is_pointer_button_down_on()
-                            {
-                                25.0
-                            } else {
-                                32.0
-                            },
-                            SpringSpec::FAST_SPATIAL,
-                        )
-                        .round()
-                        .clamp(16.0, 40.0) as u8;
+                    let press_sc = animate_spring(
+                        &ctx,
+                        Id::unique("home_local_press_sc"),
+                        if card_resp.is_pointer_button_down_on()
+                            && !action_resp.is_pointer_button_down_on()
+                        {
+                            0.962
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let corner_r = animate_spring(
+                        &ctx,
+                        Id::unique("home_local_cr"),
+                        if card_resp.is_pointer_button_down_on()
+                            && !action_resp.is_pointer_button_down_on()
+                        {
+                            25.0
+                        } else {
+                            32.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    )
+                    .round()
+                    .clamp(16.0, 40.0) as u8;
 
-                        let draw_rect = Rect::from_center_size(
-                            slot.center() + vec2(0.0, enter_dy),
-                            slot.size() * (press_sc * enter_sc),
-                        );
-                        let (p_badge_bg, p_badge_fg) = tonal_badge_pair(
-                            theme.primary_container,
-                            theme.primary,
-                            theme.on_primary,
-                            theme.on_primary_container,
-                        );
-                        let emblem_c = pos2(draw_rect.left() + 42.0, draw_rect.top() + 42.0);
-                        let is_hidden = hidden_key.as_deref() == Some("home_local");
-                        let ns_l = a_l * state.non_shared_card_alpha("home_local", &ctx);
+                    let draw_rect = Rect::from_center_size(
+                        slot.center() + vec2(0.0, enter_dy),
+                        slot.size() * (press_sc * enter_sc),
+                    );
+                    let (p_badge_bg, p_badge_fg) = tonal_badge_pair(
+                        theme.primary_container,
+                        theme.primary,
+                        theme.on_primary,
+                        theme.on_primary_container,
+                    );
+                    let emblem_c = pos2(draw_rect.left() + 42.0, draw_rect.top() + 42.0);
+                    let is_hidden = hidden_key.as_deref() == Some("home_local");
+                    let ns_l = a_l * state.non_shared_card_alpha("home_local", &ctx);
 
-                        if a_l > 0.02 && !is_hidden {
+                    if a_l > 0.02 && !is_hidden {
                         ui.painter().rect_filled(
                             draw_rect,
                             CornerRadius::same(corner_r),
@@ -660,28 +657,30 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
 
                         // Dual-harmonic flowing acoustic wave ribbon safely above bottom corner curve (non-shared -> smooth fade-in)
                         if ns_l > 0.02 {
-                        let wave_rect = Rect::from_min_max(
-                            pos2(draw_rect.left() + 20.0, draw_rect.bottom() - 25.0),
-                            pos2(draw_rect.right() - 20.0, draw_rect.bottom() - 11.0),
-                        );
-                        paint_wave_ribbon(
-                            ui.painter(),
-                            wave_rect,
-                            wave_phase * 0.72 + 1.4,
-                            wave_amp * 0.72,
-                            0.11,
-                            1.5,
-                            p_badge_bg.gamma_multiply(if is_playing { 0.18 } else { 0.11 } * ns_l),
-                        );
-                        paint_wave_ribbon(
-                            ui.painter(),
-                            wave_rect,
-                            wave_phase,
-                            wave_amp,
-                            0.145,
-                            2.3,
-                            p_badge_bg.gamma_multiply(if is_playing { 0.38 } else { 0.22 } * ns_l),
-                        );
+                            let wave_rect = Rect::from_min_max(
+                                pos2(draw_rect.left() + 20.0, draw_rect.bottom() - 25.0),
+                                pos2(draw_rect.right() - 20.0, draw_rect.bottom() - 11.0),
+                            );
+                            paint_wave_ribbon(
+                                ui.painter(),
+                                wave_rect,
+                                wave_phase * 0.72 + 1.4,
+                                wave_amp * 0.72,
+                                0.11,
+                                1.5,
+                                p_badge_bg
+                                    .gamma_multiply(if is_playing { 0.18 } else { 0.11 } * ns_l),
+                            );
+                            paint_wave_ribbon(
+                                ui.painter(),
+                                wave_rect,
+                                wave_phase,
+                                wave_amp,
+                                0.145,
+                                2.3,
+                                p_badge_bg
+                                    .gamma_multiply(if is_playing { 0.38 } else { 0.22 } * ns_l),
+                            );
                         }
 
                         // Clean rotating 8-lobe Scallop polygon emblem ONLY (no outer rings)
@@ -715,31 +714,34 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         );
                         let act_c = pos2(draw_rect.right() - 28.0, draw_rect.top() + 28.0);
                         if ns_l > 0.02 {
-                        if local_count > 0 {
-                            ui.painter()
-                                .circle_filled(act_c, 18.0 * act_sc, fade_c(p_badge_bg, ns_l));
-                            paint_icon(
-                                ui.painter(),
-                                act_c,
-                                14.5 * act_sc,
-                                Icon::Play,
-                                fade_c(p_badge_fg, ns_l),
-                            );
-                        } else {
-                            ui.painter().circle_filled(
-                                act_c,
-                                18.0 * act_sc,
-                                p_badge_bg.gamma_multiply(0.14 * ns_l),
-                            );
-                            paint_icon_rotated(
-                                ui.painter(),
-                                act_c,
-                                17.0 * act_sc,
-                                Icon::Refresh,
-                                scan_spin,
-                                fade_c(theme.on_primary_container, ns_l),
-                            );
-                        }
+                            if local_count > 0 {
+                                ui.painter().circle_filled(
+                                    act_c,
+                                    18.0 * act_sc,
+                                    fade_c(p_badge_bg, ns_l),
+                                );
+                                paint_icon(
+                                    ui.painter(),
+                                    act_c,
+                                    14.5 * act_sc,
+                                    Icon::Play,
+                                    fade_c(p_badge_fg, ns_l),
+                                );
+                            } else {
+                                ui.painter().circle_filled(
+                                    act_c,
+                                    18.0 * act_sc,
+                                    p_badge_bg.gamma_multiply(0.14 * ns_l),
+                                );
+                                paint_icon_rotated(
+                                    ui.painter(),
+                                    act_c,
+                                    17.0 * act_sc,
+                                    Icon::Refresh,
+                                    scan_spin,
+                                    fade_c(theme.on_primary_container, ns_l),
+                                );
+                            }
                         }
 
                         // Expressive oversized animated track count (non-shared -> fades in) + shared title
@@ -752,15 +754,15 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         .round()
                         .max(0.0) as usize;
                         if ns_l > 0.02 {
-                        let cnt_str = anim_cnt.to_string();
-                        paint_bold_text(
-                            ui.painter(),
-                            pos2(draw_rect.left() + 20.0, draw_rect.bottom() - 70.0),
-                            Align2::LEFT_CENTER,
-                            &cnt_str,
-                            38.0,
-                            fade_c(theme.on_primary_container, ns_l),
-                        );
+                            let cnt_str = anim_cnt.to_string();
+                            paint_bold_text(
+                                ui.painter(),
+                                pos2(draw_rect.left() + 20.0, draw_rect.bottom() - 70.0),
+                                Align2::LEFT_CENTER,
+                                &cnt_str,
+                                38.0,
+                                fade_c(theme.on_primary_container, ns_l),
+                            );
                         }
                         paint_bold_text(
                             ui.painter(),
@@ -770,98 +772,94 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                             16.5,
                             theme.on_primary_container.gamma_multiply(0.86 * a_l),
                         );
-                        }
-
-                        if action_resp.clicked() {
-                            if let Some(first) = local_tracks.first().cloned() {
-                                state.play_track(first, local_tracks.clone());
-                            } else if state.platform.has_permission(PermissionKind::Audio) {
-                                state.trigger_local_scan();
-                            } else {
-                                state
-                                    .platform
-                                    .request_permission(PermissionKind::Audio);
-                            }
-                        } else if card_resp.clicked() {
-                            state.navigate_from(
-                                Route::LocalMusic,
-                                SharedElementOrigin {
-                                    card_key: "home_local".to_string(),
-                                    card_rect: slot,
-                                    launch_rect: draw_rect,
-                                    corner_radius: 32.0,
-                                    container_fill: theme.primary_container,
-                                    artwork: None,
-                                    badge: Some(SharedBadgeHero {
-                                        center: pos2(slot.left() + 42.0, slot.top() + 42.0),
-                                        radius: 24.5,
-                                        shape: SharedBadgeShape::Scallop8,
-                                        icon: Icon::MusicNote,
-                                        bg: p_badge_bg,
-                                        fg: p_badge_fg,
-                                        title: state.t("本地音乐", "Local").to_string(),
-                                        title_pos: pos2(slot.left() + 20.0, slot.bottom() - 39.0),
-                                        title_size: 16.5,
-                                        title_color: theme.on_primary_container.gamma_multiply(0.86),
-                                    }),
-                                },
-                            );
-                        }
                     }
 
-                    // 2B. Right Stacked Expressive Pair: 每日推荐 + 我喜欢
-                    {
-                        let a_rt = e_bento_rt.clamp(0.0, 1.0);
-                        let enter_dy_rt = (1.0 - e_bento_rt) * 34.0;
-                        let enter_sc_rt = 0.88 + 0.12 * a_rt;
-                        let a_rb = e_bento_rb.clamp(0.0, 1.0);
-                        let enter_dy_rb = (1.0 - e_bento_rb) * 34.0;
-                        let enter_sc_rb = 0.88 + 0.12 * a_rb;
-                        let rx = bento_rect.left() + left_w + gap;
-
-                        // Top Right: 每日推荐 (`tertiary_container`, morphing 4-lobe Cookie + twinkling sparkles)
-                        let top_slot = Rect::from_min_size(pos2(rx, bento_rect.top()), vec2(right_w, stack_h));
-                        let top_resp = ui.interact(
-                            top_slot,
-                            Id::unique("home_bento_daily"),
-                            Sense::click(),
-                        );
-                        let top_sc = animate_spring(
-                            &ctx,
-                            Id::unique("home_daily_sc"),
-                            if top_resp.is_pointer_button_down_on() {
-                                0.955
-                            } else {
-                                1.0
+                    if action_resp.clicked() {
+                        if let Some(first) = local_tracks.first().cloned() {
+                            state.play_track(first, local_tracks.clone());
+                        } else if state.platform.has_permission(PermissionKind::Audio) {
+                            state.trigger_local_scan();
+                        } else {
+                            state.platform.request_permission(PermissionKind::Audio);
+                        }
+                    } else if card_resp.clicked() {
+                        state.navigate_from(
+                            Route::LocalMusic,
+                            SharedElementOrigin {
+                                card_key: "home_local".to_string(),
+                                card_rect: slot,
+                                launch_rect: draw_rect,
+                                corner_radius: 32.0,
+                                container_fill: theme.primary_container,
+                                artwork: None,
+                                badge: Some(SharedBadgeHero {
+                                    center: pos2(slot.left() + 42.0, slot.top() + 42.0),
+                                    radius: 24.5,
+                                    shape: SharedBadgeShape::Scallop8,
+                                    icon: Icon::MusicNote,
+                                    bg: p_badge_bg,
+                                    fg: p_badge_fg,
+                                    title: state.t("本地音乐", "Local").to_string(),
+                                    title_pos: pos2(slot.left() + 20.0, slot.bottom() - 39.0),
+                                    title_size: 16.5,
+                                    title_color: theme.on_primary_container.gamma_multiply(0.86),
+                                }),
                             },
-                            SpringSpec::FAST_SPATIAL,
                         );
-                        let top_cr = animate_spring(
-                            &ctx,
-                            Id::unique("home_daily_cr"),
-                            if top_resp.is_pointer_button_down_on() {
-                                20.0
-                            } else {
-                                28.0
-                            },
-                            SpringSpec::FAST_SPATIAL,
-                        )
-                        .round() as u8;
-                        let top_draw = Rect::from_center_size(
-                            top_slot.center() + vec2(0.0, enter_dy_rt),
-                            top_slot.size() * (top_sc * enter_sc_rt),
-                        );
-                        let (t_badge_bg, t_badge_fg) = tonal_badge_pair(
-                            theme.tertiary_container,
-                            theme.tertiary,
-                            theme.on_tertiary,
-                            theme.on_tertiary_container,
-                        );
-                        let badge_c = pos2(top_draw.left() + 28.0, top_draw.top() + 28.0);
-                        let top_hidden = hidden_key.as_deref() == Some("home_daily");
-                        let ns_rt = a_rt * state.non_shared_card_alpha("home_daily", &ctx);
+                    }
+                }
 
-                        if a_rt > 0.02 && !top_hidden {
+                // 2B. Right Stacked Expressive Pair: 每日推荐 + 我喜欢
+                {
+                    let a_rt = e_bento_rt.clamp(0.0, 1.0);
+                    let enter_dy_rt = (1.0 - e_bento_rt) * 34.0;
+                    let enter_sc_rt = 0.88 + 0.12 * a_rt;
+                    let a_rb = e_bento_rb.clamp(0.0, 1.0);
+                    let enter_dy_rb = (1.0 - e_bento_rb) * 34.0;
+                    let enter_sc_rb = 0.88 + 0.12 * a_rb;
+                    let rx = bento_rect.left() + left_w + gap;
+
+                    // Top Right: 每日推荐 (`tertiary_container`, morphing 4-lobe Cookie + twinkling sparkles)
+                    let top_slot =
+                        Rect::from_min_size(pos2(rx, bento_rect.top()), vec2(right_w, stack_h));
+                    let top_resp =
+                        ui.interact(top_slot, Id::unique("home_bento_daily"), Sense::click());
+                    let top_sc = animate_spring(
+                        &ctx,
+                        Id::unique("home_daily_sc"),
+                        if top_resp.is_pointer_button_down_on() {
+                            0.955
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let top_cr = animate_spring(
+                        &ctx,
+                        Id::unique("home_daily_cr"),
+                        if top_resp.is_pointer_button_down_on() {
+                            20.0
+                        } else {
+                            28.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    )
+                    .round() as u8;
+                    let top_draw = Rect::from_center_size(
+                        top_slot.center() + vec2(0.0, enter_dy_rt),
+                        top_slot.size() * (top_sc * enter_sc_rt),
+                    );
+                    let (t_badge_bg, t_badge_fg) = tonal_badge_pair(
+                        theme.tertiary_container,
+                        theme.tertiary,
+                        theme.on_tertiary,
+                        theme.on_tertiary_container,
+                    );
+                    let badge_c = pos2(top_draw.left() + 28.0, top_draw.top() + 28.0);
+                    let top_hidden = hidden_key.as_deref() == Some("home_daily");
+                    let ns_rt = a_rt * state.non_shared_card_alpha("home_daily", &ctx);
+
+                    if a_rt > 0.02 && !top_hidden {
                         ui.painter().rect_filled(
                             top_draw,
                             CornerRadius::same(top_cr),
@@ -889,41 +887,41 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         );
                         // Non-shared ornaments & count/chevron fade in smoothly upon card return
                         if ns_rt > 0.02 {
-                        let tw1 = 0.55 + 0.45 * (time_s * 3.1).sin();
-                        paint_icon(
-                            ui.painter(),
-                            pos2(badge_c.x + 21.0, badge_c.y - 10.0),
-                            7.5 * tw1,
-                            Icon::Sparkles,
-                            t_badge_bg.gamma_multiply(0.46 * tw1 * ns_rt),
-                        );
-                        let tw2 = 0.45 + 0.55 * (time_s * 2.4 + 2.0).cos();
-                        paint_icon(
-                            ui.painter(),
-                            pos2(top_draw.right() - 28.0, top_draw.bottom() - 22.0),
-                            10.0 * tw2,
-                            Icon::Sparkles,
-                            t_badge_bg.gamma_multiply(0.20 * tw2 * ns_rt),
-                        );
-
-                        if daily_count > 0 {
-                            paint_bold_text(
-                                ui.painter(),
-                                pos2(top_draw.right() - 15.0, top_draw.top() + 28.0),
-                                Align2::RIGHT_CENTER,
-                                &daily_count.to_string(),
-                                18.0,
-                                theme.on_tertiary_container.gamma_multiply(0.58 * ns_rt),
-                            );
-                        } else {
+                            let tw1 = (0.55 + 0.45 * (time_s * 3.1).sin()).clamp(0.0, 1.0);
                             paint_icon(
                                 ui.painter(),
-                                pos2(top_draw.right() - 18.0, top_draw.top() + 28.0),
-                                14.0,
-                                Icon::ChevronRight,
-                                theme.on_tertiary_container.gamma_multiply(0.50 * ns_rt),
+                                pos2(badge_c.x + 21.0, badge_c.y - 10.0),
+                                7.5 * tw1,
+                                Icon::Sparkles,
+                                t_badge_bg.gamma_multiply(0.46 * tw1 * ns_rt),
                             );
-                        }
+                            let tw2 = (0.45 + 0.55 * (time_s * 2.4 + 2.0).cos()).clamp(0.0, 1.0);
+                            paint_icon(
+                                ui.painter(),
+                                pos2(top_draw.right() - 28.0, top_draw.bottom() - 22.0),
+                                10.0 * tw2,
+                                Icon::Sparkles,
+                                t_badge_bg.gamma_multiply(0.20 * tw2 * ns_rt),
+                            );
+
+                            if daily_count > 0 {
+                                paint_bold_text(
+                                    ui.painter(),
+                                    pos2(top_draw.right() - 15.0, top_draw.top() + 28.0),
+                                    Align2::RIGHT_CENTER,
+                                    &daily_count.to_string(),
+                                    18.0,
+                                    theme.on_tertiary_container.gamma_multiply(0.58 * ns_rt),
+                                );
+                            } else {
+                                paint_icon(
+                                    ui.painter(),
+                                    pos2(top_draw.right() - 18.0, top_draw.top() + 28.0),
+                                    14.0,
+                                    Icon::ChevronRight,
+                                    theme.on_tertiary_container.gamma_multiply(0.50 * ns_rt),
+                                );
+                            }
                         }
                         paint_bold_text(
                             ui.painter(),
@@ -933,84 +931,85 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                             15.5,
                             fade_c(theme.on_tertiary_container, a_rt),
                         );
-                        }
-                        if top_resp.clicked() {
-                            state.navigate_from(
-                                Route::NeteaseDaily,
-                                SharedElementOrigin {
-                                    card_key: "home_daily".to_string(),
-                                    card_rect: top_slot,
-                                    launch_rect: top_draw,
-                                    corner_radius: 28.0,
-                                    container_fill: theme.tertiary_container,
-                                    artwork: None,
-                                    badge: Some(SharedBadgeHero {
-                                        center: pos2(top_slot.left() + 28.0, top_slot.top() + 28.0),
-                                        radius: 17.8,
-                                        shape: SharedBadgeShape::Cookie4,
-                                        icon: Icon::Sparkles,
-                                        bg: t_badge_bg,
-                                        fg: t_badge_fg,
-                                        title: state.t("每日推荐", "Daily").to_string(),
-                                        title_pos: pos2(
-                                            top_slot.left() + 16.0,
-                                            top_slot.bottom() - 21.0,
-                                        ),
-                                        title_size: 15.5,
-                                        title_color: theme.on_tertiary_container,
-                                    }),
-                                },
-                            );
-                        }
-
-                        // Bottom Right: 我喜欢 (`secondary_container`, double-beat pulsing Squircle Heart)
-                        let bot_slot = Rect::from_min_size(
-                            pos2(rx, bento_rect.top() + stack_h + gap),
-                            vec2(right_w, stack_h),
-                        );
-                        let bot_resp = ui.interact(
-                            bot_slot,
-                            Id::unique("home_bento_fav"),
-                            Sense::click(),
-                        );
-                        let bot_sc = animate_spring(
-                            &ctx,
-                            Id::unique("home_fav_sc"),
-                            if bot_resp.is_pointer_button_down_on() {
-                                0.955
-                            } else {
-                                1.0
+                    }
+                    if top_resp.clicked() {
+                        state.navigate_from(
+                            Route::NeteaseDaily,
+                            SharedElementOrigin {
+                                card_key: "home_daily".to_string(),
+                                card_rect: top_slot,
+                                launch_rect: top_draw,
+                                corner_radius: 28.0,
+                                container_fill: theme.tertiary_container,
+                                artwork: None,
+                                badge: Some(SharedBadgeHero {
+                                    center: pos2(top_slot.left() + 28.0, top_slot.top() + 28.0),
+                                    radius: 17.8,
+                                    shape: SharedBadgeShape::Cookie4,
+                                    icon: Icon::Sparkles,
+                                    bg: t_badge_bg,
+                                    fg: t_badge_fg,
+                                    title: state.t("每日推荐", "Daily").to_string(),
+                                    title_pos: pos2(
+                                        top_slot.left() + 16.0,
+                                        top_slot.bottom() - 21.0,
+                                    ),
+                                    title_size: 15.5,
+                                    title_color: theme.on_tertiary_container,
+                                }),
                             },
-                            SpringSpec::FAST_SPATIAL,
                         );
-                        let bot_cr = animate_spring(
-                            &ctx,
-                            Id::unique("home_fav_cr"),
-                            if bot_resp.is_pointer_button_down_on() {
-                                20.0
-                            } else {
-                                28.0
-                            },
-                            SpringSpec::FAST_SPATIAL,
-                        )
-                        .round() as u8;
-                        let bot_draw = Rect::from_center_size(
-                            bot_slot.center() + vec2(0.0, enter_dy_rb),
-                            bot_slot.size() * (bot_sc * enter_sc_rb),
-                        );
-                        let (s_badge_bg, s_badge_fg) = tonal_badge_pair(
-                            theme.secondary_container,
-                            theme.secondary,
-                            theme.on_secondary,
-                            theme.on_secondary_container,
-                        );
-                        let heart_c = pos2(bot_draw.left() + 28.0, bot_draw.top() + 28.0);
-                        let heart_bg = if cur_is_fav { theme.heart } else { s_badge_bg };
-                        let heart_fg = if cur_is_fav { Color32::WHITE } else { s_badge_fg };
-                        let bot_hidden = hidden_key.as_deref() == Some("home_fav");
-                        let ns_rb = a_rb * state.non_shared_card_alpha("home_fav", &ctx);
+                    }
 
-                        if a_rb > 0.02 && !bot_hidden {
+                    // Bottom Right: 我喜欢 (`secondary_container`, double-beat pulsing Squircle Heart)
+                    let bot_slot = Rect::from_min_size(
+                        pos2(rx, bento_rect.top() + stack_h + gap),
+                        vec2(right_w, stack_h),
+                    );
+                    let bot_resp =
+                        ui.interact(bot_slot, Id::unique("home_bento_fav"), Sense::click());
+                    let bot_sc = animate_spring(
+                        &ctx,
+                        Id::unique("home_fav_sc"),
+                        if bot_resp.is_pointer_button_down_on() {
+                            0.955
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let bot_cr = animate_spring(
+                        &ctx,
+                        Id::unique("home_fav_cr"),
+                        if bot_resp.is_pointer_button_down_on() {
+                            20.0
+                        } else {
+                            28.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    )
+                    .round() as u8;
+                    let bot_draw = Rect::from_center_size(
+                        bot_slot.center() + vec2(0.0, enter_dy_rb),
+                        bot_slot.size() * (bot_sc * enter_sc_rb),
+                    );
+                    let (s_badge_bg, s_badge_fg) = tonal_badge_pair(
+                        theme.secondary_container,
+                        theme.secondary,
+                        theme.on_secondary,
+                        theme.on_secondary_container,
+                    );
+                    let heart_c = pos2(bot_draw.left() + 28.0, bot_draw.top() + 28.0);
+                    let heart_bg = if cur_is_fav { theme.heart } else { s_badge_bg };
+                    let heart_fg = if cur_is_fav {
+                        Color32::WHITE
+                    } else {
+                        s_badge_fg
+                    };
+                    let bot_hidden = hidden_key.as_deref() == Some("home_fav");
+                    let ns_rb = a_rb * state.non_shared_card_alpha("home_fav", &ctx);
+
+                    if a_rb > 0.02 && !bot_hidden {
                         ui.painter().rect_filled(
                             bot_draw,
                             CornerRadius::same(bot_cr),
@@ -1032,14 +1031,14 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         );
 
                         if ns_rb > 0.02 {
-                        paint_bold_text(
-                            ui.painter(),
-                            pos2(bot_draw.right() - 15.0, bot_draw.top() + 28.0),
-                            Align2::RIGHT_CENTER,
-                            &fav_count.to_string(),
-                            18.0,
-                            theme.on_secondary_container.gamma_multiply(0.58 * ns_rb),
-                        );
+                            paint_bold_text(
+                                ui.painter(),
+                                pos2(bot_draw.right() - 15.0, bot_draw.top() + 28.0),
+                                Align2::RIGHT_CENTER,
+                                &fav_count.to_string(),
+                                18.0,
+                                theme.on_secondary_container.gamma_multiply(0.58 * ns_rb),
+                            );
                         }
                         paint_bold_text(
                             ui.painter(),
@@ -1049,73 +1048,72 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                             15.5,
                             fade_c(theme.on_secondary_container, a_rb),
                         );
-                        }
-                        if bot_resp.clicked() {
-                            state.navigate_from(
-                                Route::Favorites,
-                                SharedElementOrigin {
-                                    card_key: "home_fav".to_string(),
-                                    card_rect: bot_slot,
-                                    launch_rect: bot_draw,
-                                    corner_radius: 28.0,
-                                    container_fill: theme.secondary_container,
-                                    artwork: None,
-                                    badge: Some(SharedBadgeHero {
-                                        center: pos2(bot_slot.left() + 28.0, bot_slot.top() + 28.0),
-                                        radius: 17.0,
-                                        shape: SharedBadgeShape::Squircle,
-                                        icon: Icon::HeartFilled,
-                                        bg: heart_bg,
-                                        fg: heart_fg,
-                                        title: state.t("我喜欢", "Favorites").to_string(),
-                                        title_pos: pos2(
-                                            bot_slot.left() + 16.0,
-                                            bot_slot.bottom() - 21.0,
-                                        ),
-                                        title_size: 15.5,
-                                        title_color: theme.on_secondary_container,
-                                    }),
-                                },
-                            );
-                        }
                     }
-
-                    ui.add_space(10.0);
-
-                    // 3. Expressive Recent Plays Ribbon with Overlapping Circular Artwork Collage
-                    {
-                        let a_rec = e_recent.clamp(0.0, 1.0);
-                        let recent_tracks = state.recent_tracks();
-                        let recent_count = recent_tracks.len();
-                        let enter_dy = (1.0 - e_recent) * 32.0;
-                        let enter_sc = 0.91 + 0.09 * a_rec;
-
-                        let (slot, resp) =
-                            ui.allocate_exact_size(vec2(avail, 68.0), Sense::click());
-                        let press_sc = animate_spring(
-                            &ctx,
-                            Id::unique("home_recent_sc"),
-                            if resp.is_pointer_button_down_on() {
-                                0.972
-                            } else {
-                                1.0
+                    if bot_resp.clicked() {
+                        state.navigate_from(
+                            Route::Favorites,
+                            SharedElementOrigin {
+                                card_key: "home_fav".to_string(),
+                                card_rect: bot_slot,
+                                launch_rect: bot_draw,
+                                corner_radius: 28.0,
+                                container_fill: theme.secondary_container,
+                                artwork: None,
+                                badge: Some(SharedBadgeHero {
+                                    center: pos2(bot_slot.left() + 28.0, bot_slot.top() + 28.0),
+                                    radius: 17.0,
+                                    shape: SharedBadgeShape::Squircle,
+                                    icon: Icon::HeartFilled,
+                                    bg: heart_bg,
+                                    fg: heart_fg,
+                                    title: state.t("我喜欢", "Favorites").to_string(),
+                                    title_pos: pos2(
+                                        bot_slot.left() + 16.0,
+                                        bot_slot.bottom() - 21.0,
+                                    ),
+                                    title_size: 15.5,
+                                    title_color: theme.on_secondary_container,
+                                }),
                             },
-                            SpringSpec::FAST_SPATIAL,
                         );
-                        let draw_rect = Rect::from_center_size(
-                            slot.center() + vec2(0.0, enter_dy),
-                            slot.size() * (press_sc * enter_sc),
-                        );
-                        let rec_bg = if theme.dark {
-                            theme.surface_container_high
-                        } else {
-                            theme.surface_container
-                        };
-                        let clk_c = pos2(draw_rect.left() + 34.0, draw_rect.center().y);
-                        let rec_hidden = hidden_key.as_deref() == Some("home_recent");
-                        let ns_rec = a_rec * state.non_shared_card_alpha("home_recent", &ctx);
+                    }
+                }
 
-                        if a_rec > 0.02 && !rec_hidden {
+                ui.add_space(10.0);
+
+                // 3. Expressive Recent Plays Ribbon with Overlapping Circular Artwork Collage
+                {
+                    let a_rec = e_recent.clamp(0.0, 1.0);
+                    let recent_tracks = state.recent_tracks();
+                    let recent_count = recent_tracks.len();
+                    let enter_dy = (1.0 - e_recent) * 32.0;
+                    let enter_sc = 0.91 + 0.09 * a_rec;
+
+                    let (slot, resp) = ui.allocate_exact_size(vec2(avail, 68.0), Sense::click());
+                    let press_sc = animate_spring(
+                        &ctx,
+                        Id::unique("home_recent_sc"),
+                        if resp.is_pointer_button_down_on() {
+                            0.972
+                        } else {
+                            1.0
+                        },
+                        SpringSpec::FAST_SPATIAL,
+                    );
+                    let draw_rect = Rect::from_center_size(
+                        slot.center() + vec2(0.0, enter_dy),
+                        slot.size() * (press_sc * enter_sc),
+                    );
+                    let rec_bg = if theme.dark {
+                        theme.surface_container_high
+                    } else {
+                        theme.surface_container
+                    };
+                    let clk_c = pos2(draw_rect.left() + 34.0, draw_rect.center().y);
+                    let rec_hidden = hidden_key.as_deref() == Some("home_recent");
+                    let ns_rec = a_rec * state.non_shared_card_alpha("home_recent", &ctx);
+
+                    if a_rec > 0.02 && !rec_hidden {
                         ui.painter().rect_filled(
                             draw_rect,
                             CornerRadius::same(27),
@@ -1154,377 +1152,386 @@ fn show_home_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         );
 
                         if ns_rec > 0.02 {
-                        let cnt_s = recent_count.to_string();
-                        let cnt_g = ui.painter().layout_no_wrap(
-                            cnt_s.clone(),
-                            font_bold(11.5),
-                            fade_c(theme.on_primary_container, ns_rec),
-                        );
-                        let badge_w = (cnt_g.size().x + 14.0).max(24.0);
-                        let badge_r = Rect::from_center_size(
-                            pos2(title_x + title_g.size().x + 10.0 + badge_w * 0.5, draw_rect.center().y),
-                            vec2(badge_w, 22.0),
-                        );
-                        ui.painter().rect_filled(
-                            badge_r,
-                            CornerRadius::same(11),
-                            fade_c(theme.primary_container, ns_rec),
-                        );
-                        paint_bold_text(
-                            ui.painter(),
-                            badge_r.center(),
-                            Align2::CENTER_CENTER,
-                            &cnt_s,
-                            11.5,
-                            fade_c(theme.on_primary_container, ns_rec),
-                        );
-
-                        // Right side: overlapping circular mini-artwork stack (up to 4 recent tracks)
-                        let chev_x = draw_rect.right() - 20.0;
-                        paint_icon(
-                            ui.painter(),
-                            pos2(chev_x, draw_rect.center().y),
-                            15.0,
-                            Icon::ChevronRight,
-                            fade_c(theme.on_surface_variant, ns_rec),
-                        );
-
-                        let preview_count = recent_tracks.len().min(4);
-                        if preview_count > 0 {
-                            let art_d = 35.0;
-                            let step = 23.0;
-                            let right_most = chev_x - 29.0;
-                            for idx in (0..preview_count).rev() {
-                                let trk = &recent_tracks[idx];
-                                let cx = right_most - (preview_count - 1 - idx) as f32 * step;
-                                let bob = ((time_s * 1.6 + idx as f32 * 0.9).sin() * 1.2)
-                                    * if is_playing { 1.0 } else { 0.35 };
-                                let c = pos2(cx, draw_rect.center().y + bob);
-                                ui.painter().circle_filled(
-                                    c,
-                                    art_d * 0.5 + 2.4,
-                                    fade_c(rec_bg, ns_rec),
-                                );
-                                let art_r = Rect::from_center_size(c, vec2(art_d, art_d));
-                                paint_artwork_rect_parallax(
-                                    ui,
-                                    art_r,
-                                    art_d * 0.5,
-                                    0.0,
-                                    ns_rec,
-                                    trk.album_art_uri.as_deref(),
-                                    Some(trk.uri.as_str()),
-                                    trk.file_path.as_deref(),
-                                    trk.palette(),
-                                    &mut state.artwork,
-                                );
-                            }
-                        }
-                        }
-                        }
-
-                        if resp.clicked() {
-                            let rest_clk = pos2(slot.left() + 34.0, slot.center().y);
-                            state.navigate_from(
-                                Route::Recent,
-                                SharedElementOrigin {
-                                    card_key: "home_recent".to_string(),
-                                    card_rect: slot,
-                                    launch_rect: draw_rect,
-                                    corner_radius: 27.0,
-                                    container_fill: rec_bg,
-                                    artwork: None,
-                                    badge: Some(SharedBadgeHero {
-                                        center: rest_clk,
-                                        radius: 20.0,
-                                        shape: SharedBadgeShape::Circle,
-                                        icon: Icon::Clock,
-                                        bg: theme.secondary_container,
-                                        fg: theme.on_secondary_container,
-                                        title: state.t("最近播放", "Recent").to_string(),
-                                        title_pos: pos2(rest_clk.x + 30.0, slot.center().y),
-                                        title_size: 15.5,
-                                        title_color: theme.on_surface,
-                                    }),
-                                },
+                            let cnt_s = recent_count.to_string();
+                            let cnt_g = ui.painter().layout_no_wrap(
+                                cnt_s.clone(),
+                                font_bold(11.5),
+                                fade_c(theme.on_primary_container, ns_rec),
                             );
+                            let badge_w = (cnt_g.size().x + 14.0).max(24.0);
+                            let badge_r = Rect::from_center_size(
+                                pos2(
+                                    title_x + title_g.size().x + 10.0 + badge_w * 0.5,
+                                    draw_rect.center().y,
+                                ),
+                                vec2(badge_w, 22.0),
+                            );
+                            ui.painter().rect_filled(
+                                badge_r,
+                                CornerRadius::same(11),
+                                fade_c(theme.primary_container, ns_rec),
+                            );
+                            paint_bold_text(
+                                ui.painter(),
+                                badge_r.center(),
+                                Align2::CENTER_CENTER,
+                                &cnt_s,
+                                11.5,
+                                fade_c(theme.on_primary_container, ns_rec),
+                            );
+
+                            // Right side: overlapping circular mini-artwork stack (up to 4 recent tracks)
+                            let chev_x = draw_rect.right() - 20.0;
+                            paint_icon(
+                                ui.painter(),
+                                pos2(chev_x, draw_rect.center().y),
+                                15.0,
+                                Icon::ChevronRight,
+                                fade_c(theme.on_surface_variant, ns_rec),
+                            );
+
+                            let preview_count = recent_tracks.len().min(4);
+                            if preview_count > 0 {
+                                let art_d = 35.0;
+                                let step = 23.0;
+                                let right_most = chev_x - 29.0;
+                                for idx in (0..preview_count).rev() {
+                                    let trk = &recent_tracks[idx];
+                                    let cx = right_most - (preview_count - 1 - idx) as f32 * step;
+                                    let bob = ((time_s * 1.6 + idx as f32 * 0.9).sin() * 1.2)
+                                        * if is_playing { 1.0 } else { 0.35 };
+                                    let c = pos2(cx, draw_rect.center().y + bob);
+                                    ui.painter().circle_filled(
+                                        c,
+                                        art_d * 0.5 + 2.4,
+                                        fade_c(rec_bg, ns_rec),
+                                    );
+                                    let art_r = Rect::from_center_size(c, vec2(art_d, art_d));
+                                    paint_artwork_rect_parallax(
+                                        ui,
+                                        art_r,
+                                        art_d * 0.5,
+                                        0.0,
+                                        ns_rec,
+                                        trk.album_art_uri.as_deref(),
+                                        Some(trk.uri.as_str()),
+                                        trk.file_path.as_deref(),
+                                        trk.palette(),
+                                        &mut state.artwork,
+                                    );
+                                }
+                            }
                         }
                     }
+
+                    if resp.clicked() {
+                        let rest_clk = pos2(slot.left() + 34.0, slot.center().y);
+                        state.navigate_from(
+                            Route::Recent,
+                            SharedElementOrigin {
+                                card_key: "home_recent".to_string(),
+                                card_rect: slot,
+                                launch_rect: draw_rect,
+                                corner_radius: 27.0,
+                                container_fill: rec_bg,
+                                artwork: None,
+                                badge: Some(SharedBadgeHero {
+                                    center: rest_clk,
+                                    radius: 20.0,
+                                    shape: SharedBadgeShape::Circle,
+                                    icon: Icon::Clock,
+                                    bg: theme.secondary_container,
+                                    fg: theme.on_secondary_container,
+                                    title: state.t("最近播放", "Recent").to_string(),
+                                    title_pos: pos2(rest_clk.x + 30.0, slot.center().y),
+                                    title_size: 15.5,
+                                    title_color: theme.on_surface,
+                                }),
+                            },
+                        );
+                    }
+                }
+            });
+
+        // 4. Primary MD3E Multi-Browse Hero Carousel (Edge-to-Edge): 推荐歌单
+        if !state.netease_recommend_playlists.is_empty() {
+            ui.add_space(22.0);
+            let hdr_a = stagger_entrance(&ctx, enter_scope, home_epoch, 5, 0.052).clamp(0.0, 1.0);
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 0))
+                .show(ui, |ui| {
+                    ui.multiply_opacity(hdr_a);
+                    if section_header(
+                        ui,
+                        state.t("推荐歌单", "Recommended"),
+                        Some(state.t("全部", "All")),
+                        theme,
+                    ) {
+                        state.navigate(Route::NeteaseHub);
+                    }
                 });
-
-            // 4. Primary MD3E Multi-Browse Hero Carousel (Edge-to-Edge): 推荐歌单
-            if !state.netease_recommend_playlists.is_empty() {
-                ui.add_space(22.0);
-                let hdr_a = stagger_entrance(&ctx, enter_scope, home_epoch, 5, 0.052).clamp(0.0, 1.0);
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 0))
-                    .show(ui, |ui| {
-                        ui.multiply_opacity(hdr_a);
-                        if section_header(
-                            ui,
-                            state.t("推荐歌单", "Recommended"),
-                            Some(state.t("全部", "All")),
-                            theme,
-                        ) {
-                            state.navigate(Route::NeteaseHub);
+            ui.add_space(10.0);
+            let playlists = state.netease_recommend_playlists.clone();
+            let items: Vec<CarouselCardData> = playlists
+                .iter()
+                .map(|pl| CarouselCardData {
+                    card_key: format!("home_rec_pl_{}", pl.id),
+                    title: pl.name.clone(),
+                    subtitle: pl.creator_name.clone(),
+                    badge: (pl.track_count > 0).then(|| {
+                        if state.is_zh() {
+                            format!("{} 首", pl.track_count)
+                        } else {
+                            format!("{}", pl.track_count)
                         }
-                    });
-                ui.add_space(10.0);
-                let playlists = state.netease_recommend_playlists.clone();
-                let items: Vec<CarouselCardData> = playlists
-                    .iter()
-                    .map(|pl| CarouselCardData {
-                        card_key: format!("home_rec_pl_{}", pl.id),
-                        title: pl.name.clone(),
-                        subtitle: pl.creator_name.clone(),
-                        badge: (pl.track_count > 0).then(|| {
-                            if state.is_zh() {
-                                format!("{} 首", pl.track_count)
-                            } else {
-                                format!("{}", pl.track_count)
-                            }
+                    }),
+                    cover_url: pl.cover_url.clone(),
+                    track_uri: None,
+                    file_path: None,
+                    palette: palette_for_seed(&pl.name),
+                })
+                .collect();
+            let reveal_card = state.card_reveal.as_ref().map(|r| {
+                (
+                    r.card_key.clone(),
+                    state.non_shared_card_alpha(&r.card_key, &ctx),
+                )
+            });
+            if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
+                ui,
+                "home_rec_carousel",
+                &items,
+                enter_scope,
+                home_epoch,
+                5,
+                touch_snap,
+                hidden_key.as_deref(),
+                reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
+                &mut new_carousel_rects,
+                theme,
+                &mut state.artwork,
+            ) {
+                let pl = &playlists[clicked_idx];
+                let item = &items[clicked_idx];
+                state.load_netease_playlist_tracks(pl);
+                state.navigate_from(
+                    Route::NeteasePlaylistDetail(pl.clone()),
+                    SharedElementOrigin {
+                        card_key: item.card_key.clone(),
+                        card_rect: rest_rect,
+                        launch_rect,
+                        corner_radius: corner_r,
+                        container_fill: theme.surface_container_low,
+                        artwork: Some(SharedArtworkHero {
+                            rect: rest_rect,
+                            launch_rect,
+                            radius: corner_r,
+                            cover_url: pl.cover_url.clone(),
+                            track_uri: None,
+                            file_path: None,
+                            palette: item.palette,
                         }),
-                        cover_url: pl.cover_url.clone(),
-                        track_uri: None,
-                        file_path: None,
-                        palette: palette_for_seed(&pl.name),
-                    })
-                    .collect();
-                let reveal_card = state
-                    .card_reveal
-                    .as_ref()
-                    .map(|r| (r.card_key.clone(), state.non_shared_card_alpha(&r.card_key, &ctx)));
-                if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
-                    ui,
-                    "home_rec_carousel",
-                    &items,
-                    enter_scope,
-                    home_epoch,
-                    5,
-                    touch_snap,
-                    hidden_key.as_deref(),
-                    reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
-                    &mut new_carousel_rects,
-                    theme,
-                    &mut state.artwork,
-                ) {
-                    let pl = &playlists[clicked_idx];
-                    let item = &items[clicked_idx];
-                    state.load_netease_playlist_tracks(pl);
-                    state.navigate_from(
-                        Route::NeteasePlaylistDetail(pl.clone()),
-                        SharedElementOrigin {
-                            card_key: item.card_key.clone(),
-                            card_rect: rest_rect,
-                            launch_rect,
-                            corner_radius: corner_r,
-                            container_fill: theme.surface_container_low,
-                            artwork: Some(SharedArtworkHero {
-                                rect: rest_rect,
-                                launch_rect,
-                                radius: corner_r,
-                                cover_url: pl.cover_url.clone(),
-                                track_uri: None,
-                                file_path: None,
-                                palette: item.palette,
-                            }),
-                            badge: None,
-                        },
-                    );
-                }
-            }
-
-            // 5. Local Albums MD3E Multi-Browse Hero Carousel (Edge-to-Edge)
-            let local_albums = state.local_albums();
-            if !local_albums.is_empty() {
-                ui.add_space(22.0);
-                let hdr_a = stagger_entrance(&ctx, enter_scope, home_epoch, 5, 0.052).clamp(0.0, 1.0);
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 0))
-                    .show(ui, |ui| {
-                        ui.multiply_opacity(hdr_a);
-                        if section_header(
-                            ui,
-                            state.t("本地专辑", "Albums"),
-                            Some(state.t("全部", "All")),
-                            theme,
-                        ) {
-                            state.navigate(Route::LocalMusic);
-                        }
-                    });
-                ui.add_space(10.0);
-                let shown_albums: Vec<_> = local_albums.into_iter().take(12).collect();
-                let items: Vec<CarouselCardData> = shown_albums
-                    .iter()
-                    .map(|alb| {
-                        let first = alb.tracks.first();
-                        CarouselCardData {
-                            card_key: format!("home_loc_alb_{}", alb.id),
-                            title: alb.title.clone(),
-                            subtitle: alb.artist.clone(),
-                            badge: Some(if state.is_zh() {
-                                format!("{} 首", alb.tracks.len())
-                            } else {
-                                format!("{}", alb.tracks.len())
-                            }),
-                            cover_url: alb.album_art_uri.clone(),
-                            track_uri: first.map(|t| t.uri.clone()),
-                            file_path: first.and_then(|t| t.file_path.clone()),
-                            palette: alb.palette,
-                        }
-                    })
-                    .collect();
-                let reveal_card = state
-                    .card_reveal
-                    .as_ref()
-                    .map(|r| (r.card_key.clone(), state.non_shared_card_alpha(&r.card_key, &ctx)));
-                if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
-                    ui,
-                    "home_local_alb_carousel",
-                    &items,
-                    enter_scope,
-                    home_epoch,
-                    5,
-                    touch_snap,
-                    hidden_key.as_deref(),
-                    reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
-                    &mut new_carousel_rects,
-                    theme,
-                    &mut state.artwork,
-                ) {
-                    let alb = shown_albums[clicked_idx].clone();
-                    let item = &items[clicked_idx];
-                    state.navigate_from(
-                        Route::AlbumDetail {
-                            title: alb.title,
-                            artist: alb.artist,
-                            tracks: alb.tracks,
-                            cover_uri: alb.album_art_uri,
-                        },
-                        SharedElementOrigin {
-                            card_key: item.card_key.clone(),
-                            card_rect: rest_rect,
-                            launch_rect,
-                            corner_radius: corner_r,
-                            container_fill: theme.primary_container,
-                            artwork: Some(SharedArtworkHero {
-                                rect: rest_rect,
-                                launch_rect,
-                                radius: corner_r,
-                                cover_url: item.cover_url.clone(),
-                                track_uri: item.track_uri.clone(),
-                                file_path: item.file_path.clone(),
-                                palette: item.palette,
-                            }),
-                            badge: None,
-                        },
-                    );
-                }
-            }
-
-            // 6. Quick Picks ("随心听") — shown ONLY when tracks exist (zero empty prompt!)
-            let quick_tracks: Vec<_> = {
-                if !local_tracks.is_empty() {
-                    local_tracks.into_iter().take(6).collect()
-                } else if !state.netease_daily_tracks.is_empty() {
-                    state.netease_daily_tracks.iter().take(6).cloned().collect()
-                } else {
-                    state.all_library_tracks().into_iter().take(6).collect()
-                }
-            };
-            if !quick_tracks.is_empty() {
-                ui.add_space(22.0);
-                let qp_a = stagger_entrance(&ctx, enter_scope, home_epoch, 6, 0.052).clamp(0.0, 1.0);
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 0))
-                    .show(ui, |ui| {
-                        ui.multiply_opacity(qp_a);
-                        if section_header(
-                            ui,
-                            state.t("随心听", "Quick Picks"),
-                            Some(state.t("播放全部", "Play All")),
-                            theme,
-                        ) {
-                            if let Some(first) = quick_tracks.first().cloned() {
-                                state.play_track(first, quick_tracks.clone());
-                            }
-                        }
-                        ui.add_space(8.0);
-                        render_segmented_tracks(ui, &quick_tracks, state, theme);
-                    });
-            }
-
-            // 7. Featured Albums MD3E Multi-Browse Hero Carousel (Edge-to-Edge)
-            if !state.netease_home_albums.is_empty() {
-                ui.add_space(22.0);
-                let hdr_b = stagger_entrance(&ctx, enter_scope, home_epoch, 7, 0.052).clamp(0.0, 1.0);
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 0))
-                    .show(ui, |ui| {
-                        ui.multiply_opacity(hdr_b);
-                        section_header(ui, state.t("精选专辑", "Featured Albums"), None, theme);
-                    });
-                ui.add_space(10.0);
-                let albums = state.netease_home_albums.clone();
-                let items: Vec<CarouselCardData> = albums
-                    .iter()
-                    .map(|alb| CarouselCardData {
-                        card_key: format!("home_feat_alb_{}", alb.id),
-                        title: alb.name.clone(),
-                        subtitle: alb.artist.clone(),
                         badge: None,
-                        cover_url: alb.cover_url.clone(),
-                        track_uri: None,
-                        file_path: None,
-                        palette: palette_for_seed(&alb.name),
-                    })
-                    .collect();
-                let reveal_card = state
-                    .card_reveal
-                    .as_ref()
-                    .map(|r| (r.card_key.clone(), state.non_shared_card_alpha(&r.card_key, &ctx)));
-                if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
-                    ui,
-                    "home_feat_alb_carousel",
-                    &items,
-                    enter_scope,
-                    home_epoch,
-                    7,
-                    touch_snap,
-                    hidden_key.as_deref(),
-                    reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
-                    &mut new_carousel_rects,
-                    theme,
-                    &mut state.artwork,
-                ) {
-                    let alb = &albums[clicked_idx];
-                    let item = &items[clicked_idx];
-                    state.load_netease_album_tracks(alb);
-                    state.navigate_from(
-                        Route::NeteaseAlbumDetail(alb.clone()),
-                        SharedElementOrigin {
-                            card_key: item.card_key.clone(),
-                            card_rect: rest_rect,
-                            launch_rect,
-                            corner_radius: corner_r,
-                            container_fill: theme.surface_container_low,
-                            artwork: Some(SharedArtworkHero {
-                                rect: rest_rect,
-                                launch_rect,
-                                radius: corner_r,
-                                cover_url: alb.cover_url.clone(),
-                                track_uri: None,
-                                file_path: None,
-                                palette: item.palette,
-                            }),
-                            badge: None,
-                        },
-                    );
-                }
+                    },
+                );
             }
+        }
 
-            ui.add_space(bottom_pad);
-        });
+        // 5. Local Albums MD3E Multi-Browse Hero Carousel (Edge-to-Edge)
+        let local_albums = state.local_albums();
+        if !local_albums.is_empty() {
+            ui.add_space(22.0);
+            let hdr_a = stagger_entrance(&ctx, enter_scope, home_epoch, 5, 0.052).clamp(0.0, 1.0);
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 0))
+                .show(ui, |ui| {
+                    ui.multiply_opacity(hdr_a);
+                    if section_header(
+                        ui,
+                        state.t("本地专辑", "Albums"),
+                        Some(state.t("全部", "All")),
+                        theme,
+                    ) {
+                        state.navigate(Route::LocalMusic);
+                    }
+                });
+            ui.add_space(10.0);
+            let shown_albums: Vec<_> = local_albums.into_iter().take(12).collect();
+            let items: Vec<CarouselCardData> = shown_albums
+                .iter()
+                .map(|alb| {
+                    let first = alb.tracks.first();
+                    CarouselCardData {
+                        card_key: format!("home_loc_alb_{}", alb.id),
+                        title: alb.title.clone(),
+                        subtitle: alb.artist.clone(),
+                        badge: Some(if state.is_zh() {
+                            format!("{} 首", alb.tracks.len())
+                        } else {
+                            format!("{}", alb.tracks.len())
+                        }),
+                        cover_url: alb.album_art_uri.clone(),
+                        track_uri: first.map(|t| t.uri.clone()),
+                        file_path: first.and_then(|t| t.file_path.clone()),
+                        palette: alb.palette,
+                    }
+                })
+                .collect();
+            let reveal_card = state.card_reveal.as_ref().map(|r| {
+                (
+                    r.card_key.clone(),
+                    state.non_shared_card_alpha(&r.card_key, &ctx),
+                )
+            });
+            if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
+                ui,
+                "home_local_alb_carousel",
+                &items,
+                enter_scope,
+                home_epoch,
+                5,
+                touch_snap,
+                hidden_key.as_deref(),
+                reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
+                &mut new_carousel_rects,
+                theme,
+                &mut state.artwork,
+            ) {
+                let alb = shown_albums[clicked_idx].clone();
+                let item = &items[clicked_idx];
+                state.navigate_from(
+                    Route::AlbumDetail {
+                        title: alb.title,
+                        artist: alb.artist,
+                        tracks: alb.tracks,
+                        cover_uri: alb.album_art_uri,
+                    },
+                    SharedElementOrigin {
+                        card_key: item.card_key.clone(),
+                        card_rect: rest_rect,
+                        launch_rect,
+                        corner_radius: corner_r,
+                        container_fill: theme.primary_container,
+                        artwork: Some(SharedArtworkHero {
+                            rect: rest_rect,
+                            launch_rect,
+                            radius: corner_r,
+                            cover_url: item.cover_url.clone(),
+                            track_uri: item.track_uri.clone(),
+                            file_path: item.file_path.clone(),
+                            palette: item.palette,
+                        }),
+                        badge: None,
+                    },
+                );
+            }
+        }
+
+        // 6. Quick Picks ("随心听") — shown ONLY when tracks exist (zero empty prompt!)
+        let quick_tracks: Vec<_> = {
+            if !local_tracks.is_empty() {
+                local_tracks.into_iter().take(6).collect()
+            } else if !state.netease_daily_tracks.is_empty() {
+                state.netease_daily_tracks.iter().take(6).cloned().collect()
+            } else {
+                state.all_library_tracks().into_iter().take(6).collect()
+            }
+        };
+        if !quick_tracks.is_empty() {
+            ui.add_space(22.0);
+            let qp_a = stagger_entrance(&ctx, enter_scope, home_epoch, 6, 0.052).clamp(0.0, 1.0);
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 0))
+                .show(ui, |ui| {
+                    ui.multiply_opacity(qp_a);
+                    if section_header(
+                        ui,
+                        state.t("随心听", "Quick Picks"),
+                        Some(state.t("播放全部", "Play All")),
+                        theme,
+                    ) {
+                        if let Some(first) = quick_tracks.first().cloned() {
+                            state.play_track(first, quick_tracks.clone());
+                        }
+                    }
+                    ui.add_space(8.0);
+                    render_segmented_tracks(ui, &quick_tracks, state, theme);
+                });
+        }
+
+        // 7. Featured Albums MD3E Multi-Browse Hero Carousel (Edge-to-Edge)
+        if !state.netease_home_albums.is_empty() {
+            ui.add_space(22.0);
+            let hdr_b = stagger_entrance(&ctx, enter_scope, home_epoch, 7, 0.052).clamp(0.0, 1.0);
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 0))
+                .show(ui, |ui| {
+                    ui.multiply_opacity(hdr_b);
+                    section_header(ui, state.t("精选专辑", "Featured Albums"), None, theme);
+                });
+            ui.add_space(10.0);
+            let albums = state.netease_home_albums.clone();
+            let items: Vec<CarouselCardData> = albums
+                .iter()
+                .map(|alb| CarouselCardData {
+                    card_key: format!("home_feat_alb_{}", alb.id),
+                    title: alb.name.clone(),
+                    subtitle: alb.artist.clone(),
+                    badge: None,
+                    cover_url: alb.cover_url.clone(),
+                    track_uri: None,
+                    file_path: None,
+                    palette: palette_for_seed(&alb.name),
+                })
+                .collect();
+            let reveal_card = state.card_reveal.as_ref().map(|r| {
+                (
+                    r.card_key.clone(),
+                    state.non_shared_card_alpha(&r.card_key, &ctx),
+                )
+            });
+            if let Some((clicked_idx, rest_rect, launch_rect, corner_r)) = md3e_hero_carousel(
+                ui,
+                "home_feat_alb_carousel",
+                &items,
+                enter_scope,
+                home_epoch,
+                7,
+                touch_snap,
+                hidden_key.as_deref(),
+                reveal_card.as_ref().map(|(k, a)| (k.as_str(), *a)),
+                &mut new_carousel_rects,
+                theme,
+                &mut state.artwork,
+            ) {
+                let alb = &albums[clicked_idx];
+                let item = &items[clicked_idx];
+                state.load_netease_album_tracks(alb);
+                state.navigate_from(
+                    Route::NeteaseAlbumDetail(alb.clone()),
+                    SharedElementOrigin {
+                        card_key: item.card_key.clone(),
+                        card_rect: rest_rect,
+                        launch_rect,
+                        corner_radius: corner_r,
+                        container_fill: theme.surface_container_low,
+                        artwork: Some(SharedArtworkHero {
+                            rect: rest_rect,
+                            launch_rect,
+                            radius: corner_r,
+                            cover_url: alb.cover_url.clone(),
+                            track_uri: None,
+                            file_path: None,
+                            palette: item.palette,
+                        }),
+                        badge: None,
+                    },
+                );
+            }
+        }
+
+        ui.add_space(bottom_pad);
+    });
 
     let new_scroll_y = scroll_out.state.clamped_offset().y;
     ctx.data_mut(|d| {
@@ -1772,106 +1779,112 @@ fn md3e_hero_carousel(
 
             // Non-shared overlays (bottom dark scrim, top-left count pill, Play button, title/subtitle) fade in smoothly
             if ns_a > 0.02 {
-            // Pixel-perfect rounded-bottom dark readability gradient matching exact corner_r
-            paint_rounded_bottom_scrim(
-                ui.painter(),
-                card_rect,
-                corner_r,
-                card_h * 0.50,
-                (206.0 * ns_a).round() as u8,
-            );
-
-            // Top-left frosted count pill (never clipped on right-peeking cards & diagonally balanced with Play)
-            if let Some(badge) = &item.badge {
-                let g = ui.painter().layout_no_wrap(
-                    badge.clone(),
-                    font_medium(10.5),
-                    fade_c(Color32::WHITE, ns_a),
-                );
-                let bw = g.size().x + 16.0;
-                let br = Rect::from_min_size(
-                    pos2(card_rect.left() + 12.0, card_rect.top() + 12.0),
-                    vec2(bw, 22.0),
-                );
-                ui.painter().rect_filled(
-                    br,
-                    CornerRadius::same(11),
-                    Color32::from_rgba_unmultiplied(12, 15, 24, (142.0 * ns_a).round() as u8),
-                );
-                ui.painter().rect_stroke(
-                    br,
-                    CornerRadius::same(11),
-                    Stroke::new(
-                        0.7,
-                        Color32::from_rgba_unmultiplied(255, 255, 255, (48.0 * ns_a).round() as u8),
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                paint_medium_text(
+                // Pixel-perfect rounded-bottom dark readability gradient matching exact corner_r
+                paint_rounded_bottom_scrim(
                     ui.painter(),
-                    br.center(),
-                    Align2::CENTER_CENTER,
-                    badge,
-                    10.5,
-                    fade_c(Color32::WHITE, ns_a),
+                    card_rect,
+                    corner_r,
+                    card_h * 0.50,
+                    (206.0 * ns_a).round() as u8,
                 );
-            }
 
-            // Clean zero-smudge blooming circular Play accent badge on focused hero card
-            let raw_play = ((focus - 0.36) / 0.64).clamp(0.0, 1.0);
-            let play_t = raw_play * raw_play * (3.0 - 2.0 * raw_play);
-            let play_bloom = play_t * ns_a;
-            if play_bloom > 0.04 {
-                let pr = 17.0 * (0.62 + 0.38 * play_t);
-                let pc = pos2(card_rect.right() - 25.0, card_rect.bottom() - 26.0);
-                ui.painter().circle_filled(
-                    pc,
-                    pr,
-                    theme.primary_container.gamma_multiply(0.96 * play_bloom),
-                );
-                paint_icon(
-                    ui.painter(),
-                    pc,
-                    14.0 * (0.62 + 0.38 * play_t),
-                    Icon::Play,
-                    theme.on_primary_container.gamma_multiply(play_bloom),
-                );
-            }
-            let reserve_right = egui::lerp(14.0..=44.0, play_t);
+                // Top-left frosted count pill (never clipped on right-peeking cards & diagonally balanced with Play)
+                if let Some(badge) = &item.badge {
+                    let g = ui.painter().layout_no_wrap(
+                        badge.clone(),
+                        font_medium(10.5),
+                        fade_c(Color32::WHITE, ns_a),
+                    );
+                    let bw = g.size().x + 16.0;
+                    let br = Rect::from_min_size(
+                        pos2(card_rect.left() + 12.0, card_rect.top() + 12.0),
+                        vec2(bw, 22.0),
+                    );
+                    ui.painter().rect_filled(
+                        br,
+                        CornerRadius::same(11),
+                        Color32::from_rgba_unmultiplied(12, 15, 24, (142.0 * ns_a).round() as u8),
+                    );
+                    ui.painter().rect_stroke(
+                        br,
+                        CornerRadius::same(11),
+                        Stroke::new(
+                            0.7,
+                            Color32::from_rgba_unmultiplied(
+                                255,
+                                255,
+                                255,
+                                (48.0 * ns_a).round() as u8,
+                            ),
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    paint_medium_text(
+                        ui.painter(),
+                        br.center(),
+                        Align2::CENTER_CENTER,
+                        badge,
+                        10.5,
+                        fade_c(Color32::WHITE, ns_a),
+                    );
+                }
 
-            // Crisp bold title & optional creator/artist overlaid inside bottom scrim
-            let tx = card_rect.left() + 14.0;
-            let tw = (card_rect.width() - 18.0 - reserve_right).max(56.0);
-            let has_sub = !item.subtitle.trim().is_empty();
-            let title_y = if has_sub {
-                card_rect.bottom() - 36.5
-            } else {
-                card_rect.bottom() - 24.5
-            };
-            let t_str = truncate_to_width(ui.painter(), &item.title, font_bold(14.5), tw);
-            paint_bold_text(
-                ui.painter(),
-                pos2(tx, title_y),
-                Align2::LEFT_CENTER,
-                &t_str,
-                14.5,
-                fade_c(Color32::WHITE, ns_a),
-            );
-            if has_sub {
-                let s_str = truncate_to_width(
+                // Clean zero-smudge blooming circular Play accent badge on focused hero card
+                let raw_play = ((focus - 0.36) / 0.64).clamp(0.0, 1.0);
+                let play_t = raw_play * raw_play * (3.0 - 2.0 * raw_play);
+                let play_bloom = play_t * ns_a;
+                if play_bloom > 0.04 {
+                    let pr = 17.0 * (0.62 + 0.38 * play_t);
+                    let pc = pos2(card_rect.right() - 25.0, card_rect.bottom() - 26.0);
+                    ui.painter().circle_filled(
+                        pc,
+                        pr,
+                        theme.primary_container.gamma_multiply(0.96 * play_bloom),
+                    );
+                    paint_icon(
+                        ui.painter(),
+                        pc,
+                        14.0 * (0.62 + 0.38 * play_t),
+                        Icon::Play,
+                        theme.on_primary_container.gamma_multiply(play_bloom),
+                    );
+                }
+                let reserve_right = egui::lerp(14.0..=44.0, play_t);
+
+                // Crisp bold title & optional creator/artist overlaid inside bottom scrim
+                let tx = card_rect.left() + 14.0;
+                let tw = (card_rect.width() - 18.0 - reserve_right).max(56.0);
+                let has_sub = !item.subtitle.trim().is_empty();
+                let title_y = if has_sub {
+                    card_rect.bottom() - 36.5
+                } else {
+                    card_rect.bottom() - 24.5
+                };
+                let t_str = truncate_to_width(ui.painter(), &item.title, font_bold(14.5), tw);
+                paint_bold_text(
                     ui.painter(),
-                    &item.subtitle,
-                    font_regular(11.4),
-                    tw,
-                );
-                ui.painter().text(
-                    pos2(tx, card_rect.bottom() - 18.0),
+                    pos2(tx, title_y),
                     Align2::LEFT_CENTER,
-                    s_str,
-                    font_regular(11.4),
-                    Color32::from_rgba_unmultiplied(255, 255, 255, (204.0 * ns_a).round() as u8),
+                    &t_str,
+                    14.5,
+                    fade_c(Color32::WHITE, ns_a),
                 );
-            }
+                if has_sub {
+                    let s_str =
+                        truncate_to_width(ui.painter(), &item.subtitle, font_regular(11.4), tw);
+                    ui.painter().text(
+                        pos2(tx, card_rect.bottom() - 18.0),
+                        Align2::LEFT_CENTER,
+                        s_str,
+                        font_regular(11.4),
+                        Color32::from_rgba_unmultiplied(
+                            255,
+                            255,
+                            255,
+                            (204.0 * ns_a).round() as u8,
+                        ),
+                    );
+                }
             }
 
             if let Some((orig, rel)) = touch.tap_release {

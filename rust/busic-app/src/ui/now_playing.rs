@@ -443,7 +443,11 @@ pub fn show_now_playing_overlay(
     let bg_phase = advance_phase(
         ctx,
         Id::unique("m3e_np_fluid_phase"),
-        if state.playback.is_playing { 0.34 } else { 0.08 },
+        if state.playback.is_playing {
+            0.34
+        } else {
+            0.08
+        },
     );
 
     // Resolve and smoothly crossfade the enlarged heavily-blurred album cover across track switches.
@@ -513,7 +517,8 @@ pub fn show_now_playing_overlay(
     let settled = t >= 0.994 && state.show_now_playing && !gesture.dragging;
     let page_swipe_blocking =
         step_page_swipe_gesture(ctx, screen, state, settled, dragging_dismiss);
-    let interactive = t >= 0.78 && state.show_now_playing && !dragging_dismiss && !page_swipe_blocking;
+    let interactive =
+        t >= 0.78 && state.show_now_playing && !dragging_dismiss && !page_swipe_blocking;
     let morph_rect = if settled {
         screen
     } else {
@@ -625,7 +630,8 @@ pub fn show_now_playing_overlay(
                 }
 
                 // Soft floating elevation shadow peaks mid-flight around the morphing rounded card
-                let sh_str = egui::lerp(0.95f32..=1.38f32, (t * std::f32::consts::PI).sin().max(0.0));
+                let sh_str =
+                    egui::lerp(0.95f32..=1.38f32, (t * std::f32::consts::PI).sin().max(0.0));
                 paint_elevation_shadow(
                     ui.painter(),
                     morph_rect,
@@ -758,7 +764,11 @@ pub fn show_now_playing_overlay(
                     let dsc = animate_spring(
                         ctx,
                         Id::unique("np_down_sc"),
-                        if down_resp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                        if down_resp.is_pointer_button_down_on() {
+                            0.88
+                        } else {
+                            1.0
+                        },
                         SpringSpec::FAST_SPATIAL,
                     );
                     ui.painter().circle_filled(
@@ -808,7 +818,10 @@ pub fn show_now_playing_overlay(
                     .enumerate()
                     {
                         let r = Rect::from_min_size(
-                            pos2(seg_rect.left() + 3.0 + i as f32 * half, seg_rect.top() + 3.0),
+                            pos2(
+                                seg_rect.left() + 3.0 + i as f32 * half,
+                                seg_rect.top() + 3.0,
+                            ),
                             vec2(half, 28.0),
                         );
                         let active = state.now_playing_page == page;
@@ -833,7 +846,9 @@ pub fn show_now_playing_overlay(
                         }
                         if interactive
                             && cover_alpha > 0.5
-                            && ui.interact(r, Id::unique(("np_seg_tab", i)), Sense::click()).clicked()
+                            && ui
+                                .interact(r, Id::unique(("np_seg_tab", i)), Sense::click())
+                                .clicked()
                         {
                             state.now_playing_page = page;
                             state.show_now_playing_menu = false;
@@ -850,7 +865,11 @@ pub fn show_now_playing_overlay(
                         ctx,
                         more_rect,
                         "np_cover_more",
-                        if interactive { cover_alpha } else { cover_alpha * 0.45 },
+                        if interactive {
+                            cover_alpha
+                        } else {
+                            cover_alpha * 0.45
+                        },
                         has_active_more_badge,
                         theme,
                         &sc,
@@ -877,7 +896,10 @@ pub fn show_now_playing_overlay(
                     // Full left header cluster (mini-cover + title + artist) returns smoothly to Cover
                     let back_cluster_rect = Rect::from_min_max(
                         pos2(ui_mini_hdr_rect.left(), row_cy - 24.0),
-                        pos2((fav_rect.left() - 8.0).max(ui_mini_hdr_rect.right()), row_cy + 24.0),
+                        pos2(
+                            (fav_rect.left() - 8.0).max(ui_mini_hdr_rect.right()),
+                            row_cy + 24.0,
+                        ),
                     );
                     let back_cov_resp = ui.interact(
                         back_cluster_rect,
@@ -928,7 +950,8 @@ pub fn show_now_playing_overlay(
                     // Track title & artist right beside shared mini cover
                     let tx = ui_mini_hdr_rect.right() + 12.0;
                     let tw = (fav_rect.left() - tx - 8.0).max(40.0);
-                    let title_s = truncate_to_width(ui.painter(), &track.title, font_bold(15.5), tw);
+                    let title_s =
+                        truncate_to_width(ui.painter(), &track.title, font_bold(15.5), tw);
                     paint_bold_text(
                         ui.painter(),
                         pos2(tx, row_cy - 8.5),
@@ -961,7 +984,11 @@ pub fn show_now_playing_overlay(
                     let fsc = animate_spring(
                         ctx,
                         Id::unique("np_lhdr_fav_sc"),
-                        if fav_resp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                        if fav_resp.is_pointer_button_down_on() {
+                            0.88
+                        } else {
+                            1.0
+                        },
                         SpringSpec::FAST_SPATIAL,
                     );
                     ui.painter().circle_filled(
@@ -982,7 +1009,11 @@ pub fn show_now_playing_overlay(
                         ui.painter(),
                         fav_rect.center(),
                         16.5 * fsc,
-                        if is_fav { Icon::HeartFilled } else { Icon::HeartOutline },
+                        if is_fav {
+                            Icon::HeartFilled
+                        } else {
+                            Icon::HeartOutline
+                        },
                         if is_fav {
                             theme.heart.gamma_multiply(lyrics_alpha)
                         } else {
@@ -999,7 +1030,11 @@ pub fn show_now_playing_overlay(
                         ctx,
                         more_rect,
                         "np_lyrics_more",
-                        if interactive { lyrics_alpha } else { lyrics_alpha * 0.45 },
+                        if interactive {
+                            lyrics_alpha
+                        } else {
+                            lyrics_alpha * 0.45
+                        },
                         has_active_more_badge,
                         theme,
                         &sc,
@@ -1019,7 +1054,11 @@ pub fn show_now_playing_overlay(
                     let dsc = animate_spring(
                         ctx,
                         Id::unique("np_ldown_sc"),
-                        if down_resp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                        if down_resp.is_pointer_button_down_on() {
+                            0.88
+                        } else {
+                            1.0
+                        },
                         SpringSpec::FAST_SPATIAL,
                     );
                     ui.painter().circle_filled(
@@ -1069,7 +1108,8 @@ pub fn show_now_playing_overlay(
                                 pos2(ui_hero_rect.right() - bw - 12.0, ui_hero_rect.top() + 12.0),
                                 vec2(bw, 26.0),
                             );
-                            let bresp = ui.interact(br, Id::unique("np_art_stem_badge"), Sense::click());
+                            let bresp =
+                                ui.interact(br, Id::unique("np_art_stem_badge"), Sense::click());
                             ui.painter().rect_filled(
                                 br,
                                 CornerRadius::same(13),
@@ -1114,7 +1154,8 @@ pub fn show_now_playing_overlay(
                                 pos2(ui_hero_rect.left() + 12.0, ui_hero_rect.top() + 12.0),
                                 vec2(tw, 26.0),
                             );
-                            let tresp = ui.interact(tr, Id::unique("np_art_timer_badge"), Sense::click());
+                            let tresp =
+                                ui.interact(tr, Id::unique("np_art_timer_badge"), Sense::click());
                             ui.painter().rect_filled(
                                 tr,
                                 CornerRadius::same(13),
@@ -1143,11 +1184,8 @@ pub fn show_now_playing_overlay(
 
                     // Tapping hero cover morphs smoothly into Lyrics (downward drag is handled globally 1:1)
                     if interactive && page_t <= 0.05 {
-                        let art_resp = ui.interact(
-                            hero_rect,
-                            Id::unique("np_hero_cover_hit"),
-                            Sense::click(),
-                        );
+                        let art_resp =
+                            ui.interact(hero_rect, Id::unique("np_hero_cover_hit"), Sense::click());
                         if art_resp.clicked() {
                             state.now_playing_page = NowPlayingPage::Lyrics;
                             state.show_now_playing_menu = false;
@@ -1215,16 +1253,7 @@ pub fn show_now_playing_overlay(
 
             // 4. Unified Shared Flying Album Artwork (morphs smoothly Mini-Player 40dp <-> Cover 330dp <-> Lyrics 46dp)
             if use_flying_art {
-                paint_hero_artwork(
-                    ui,
-                    ctx,
-                    fly_art_rect,
-                    fly_art_r,
-                    1.0,
-                    &track,
-                    time_s,
-                    state,
-                );
+                paint_hero_artwork(ui, ctx, fly_art_rect, fly_art_r, 1.0, &track, time_s, state);
             }
         });
 
@@ -1263,8 +1292,10 @@ fn paint_mini_player_transition_chrome(
 
     let p = ui.painter().with_clip_rect(morph_rect);
     let y_mid = morph_rect.top() + (anchor.mini_rect.height() - 16.0).max(20.0) * 0.5;
-    let next_rect = Rect::from_center_size(pos2(morph_rect.right() - 22.0, y_mid), vec2(32.0, 36.0));
-    let play_rect = Rect::from_center_size(pos2(morph_rect.right() - 59.0, y_mid), vec2(36.0, 36.0));
+    let next_rect =
+        Rect::from_center_size(pos2(morph_rect.right() - 22.0, y_mid), vec2(32.0, 36.0));
+    let play_rect =
+        Rect::from_center_size(pos2(morph_rect.right() - 59.0, y_mid), vec2(36.0, 36.0));
 
     let tx = (fly_art_rect.right() + 10.0).max(morph_rect.left() + 60.0);
     let tw = (play_rect.left() - tx - 8.0).max(24.0);
@@ -1374,12 +1405,20 @@ fn paint_more_trigger_button(
     let resp = ui.interact(
         rect,
         Id::unique(id_salt),
-        if alpha > 0.5 { Sense::click() } else { Sense::hover() },
+        if alpha > 0.5 {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
     );
     let sc_btn = animate_spring(
         ctx,
         Id::unique((id_salt, "sc")),
-        if resp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+        if resp.is_pointer_button_down_on() {
+            0.88
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let r = rect.width() * 0.5 * sc_btn;
@@ -1394,7 +1433,13 @@ fn paint_more_trigger_button(
         sc.ink.gamma_multiply(alpha)
     };
     ui.painter().circle_filled(rect.center(), r, fill);
-    paint_icon(ui.painter(), rect.center(), 17.0 * sc_btn, Icon::MoreDots, fg);
+    paint_icon(
+        ui.painter(),
+        rect.center(),
+        17.0 * sc_btn,
+        Icon::MoreDots,
+        fg,
+    );
 
     if has_active_dot && !state.show_now_playing_menu {
         let dot_pos = pos2(rect.right() - 5.0, rect.top() + 5.0);
@@ -1565,7 +1610,11 @@ fn paint_cover_bottom_deck(
     let fav_sc = animate_spring(
         ctx,
         Id::unique("m3e_np_fav_sc"),
-        if fav_resp.is_pointer_button_down_on() { 0.86 } else { 1.0 },
+        if fav_resp.is_pointer_button_down_on() {
+            0.86
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     ui.painter().circle_filled(
@@ -1586,7 +1635,11 @@ fn paint_cover_bottom_deck(
         ui.painter(),
         fav_rect.center(),
         20.0 * fav_sc,
-        if is_fav { Icon::HeartFilled } else { Icon::HeartOutline },
+        if is_fav {
+            Icon::HeartFilled
+        } else {
+            Icon::HeartOutline
+        },
         if is_fav { theme.heart } else { sc.ink },
     );
     if fav_resp.clicked() {
@@ -1594,6 +1647,38 @@ fn paint_cover_bottom_deck(
     }
 
     y += header_h + 10.0;
+
+    if state
+        .transition_notice_until
+        .is_some_and(|until| until > std::time::Instant::now())
+    {
+        let remaining = state
+            .transition_notice_until
+            .and_then(|until| until.checked_duration_since(std::time::Instant::now()))
+            .unwrap_or_default();
+        if remaining.as_millis() > 0 {
+            ctx.request_repaint();
+        }
+        let tr = Rect::from_min_size(pos2(deck_rect.left(), y), vec2(avail_w, 28.0));
+        ui.painter()
+            .rect_filled(tr, CornerRadius::same(14), sc.pill_bg);
+        paint_icon(
+            ui.painter(),
+            pos2(tr.left() + 14.0, tr.center().y),
+            14.0,
+            Icon::MusicNote,
+            sc.accent,
+        );
+        paint_medium_text(
+            ui.painter(),
+            pos2(tr.left() + 27.0, tr.center().y),
+            Align2::LEFT_CENTER,
+            state.t("正在无缝混音", "Mixing next track"),
+            12.0,
+            sc.ink,
+        );
+        y += 36.0;
+    }
 
     // ===== 2. Quiet Single-Line Live Lyric Whisper (only when lyrics exist; zero empty clutter!) =====
     if state.settings.lyrics_settings.show_cover_preview_lyric
@@ -1628,7 +1713,11 @@ fn paint_cover_bottom_deck(
     let dur_ms = state.playback.duration_ms.max(track.duration_ms).max(1);
     let bar_rect = Rect::from_min_size(pos2(deck_rect.left(), y + 4.0), vec2(avail_w, 34.0));
     ctx.data_mut(|d| d.insert_temp(np_waveform_rect_id(), bar_rect));
-    let bar_resp = ui.interact(bar_rect, Id::unique("np_waveform_seek"), Sense::click_and_drag());
+    let bar_resp = ui.interact(
+        bar_rect,
+        Id::unique("np_waveform_seek"),
+        Sense::click_and_drag(),
+    );
     if bar_resp.dragged() || bar_resp.clicked() {
         if let Some(p) = bar_resp.interact_pointer_pos() {
             let f = ((p.x - bar_rect.left()) / bar_rect.width().max(1.0)).clamp(0.0, 1.0);
@@ -1647,7 +1736,10 @@ fn paint_cover_bottom_deck(
         }
     }
 
-    let display_pos = state.seek_drag_ms.unwrap_or(state.playback.position_ms).max(0);
+    let display_pos = state
+        .seek_drag_ms
+        .unwrap_or(state.playback.position_ms)
+        .max(0);
     let frac = (display_pos as f32 / dur_ms as f32).clamp(0.0, 1.0);
 
     let wave_phase = advance_phase(
@@ -1743,7 +1835,8 @@ fn paint_cover_bottom_deck(
     let m_resp = ui.interact(m_rect, Id::unique("np_play_mode"), Sense::click());
     let mode_special = state.playback.play_mode != PlayMode::Order;
     if mode_special {
-        ui.painter().circle_filled(m_rect.center(), 20.0, sc.pill_bg);
+        ui.painter()
+            .circle_filled(m_rect.center(), 20.0, sc.pill_bg);
     }
     let mode_icon = match state.playback.play_mode {
         PlayMode::Order => Icon::RepeatAll,
@@ -1773,7 +1866,11 @@ fn paint_cover_bottom_deck(
     let ps = animate_spring(
         ctx,
         Id::unique("m3e_np_prev_sc"),
-        if p_resp.is_pointer_button_down_on() { 0.90 } else { 1.0 },
+        if p_resp.is_pointer_button_down_on() {
+            0.90
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let prev_draw = Rect::from_center_size(p_rect.center(), vec2(skip_w * ps, skip_h * ps));
@@ -1797,12 +1894,23 @@ fn paint_cover_bottom_deck(
     let fab_sc = animate_spring(
         ctx,
         Id::unique("m3e_np_fab_sc"),
-        if fab_resp.is_pointer_button_down_on() { 0.90 } else { 1.0 },
+        if fab_resp.is_pointer_button_down_on() {
+            0.90
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let fab_draw = Rect::from_center_size(fab_rect.center(), fab_rect.size() * fab_sc);
     let fab_r = egui::lerp(32.0f32..=21.0f32, fab_morph).round() as u8;
-    paint_elevation_shadow(ui.painter(), fab_draw, fab_r as f32, 0.9, Color32::BLACK, sc.dark);
+    paint_elevation_shadow(
+        ui.painter(),
+        fab_draw,
+        fab_r as f32,
+        0.9,
+        Color32::BLACK,
+        sc.dark,
+    );
     ui.painter()
         .rect_filled(fab_draw, CornerRadius::same(fab_r), sc.accent);
     paint_icon(
@@ -1826,7 +1934,11 @@ fn paint_cover_bottom_deck(
     let ns = animate_spring(
         ctx,
         Id::unique("m3e_np_next_sc"),
-        if n_resp.is_pointer_button_down_on() { 0.90 } else { 1.0 },
+        if n_resp.is_pointer_button_down_on() {
+            0.90
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let next_draw = Rect::from_center_size(n_rect.center(), vec2(skip_w * ns, skip_h * ns));
@@ -1865,7 +1977,11 @@ fn paint_now_playing_more_menu(
     let menu_t = animate_spring(
         ctx,
         Id::unique("m3e_np_more_menu_t"),
-        if state.show_now_playing_menu { 1.0 } else { 0.0 },
+        if state.show_now_playing_menu {
+            1.0
+        } else {
+            0.0
+        },
         SpringSpec::FAST_SPATIAL,
     )
     .clamp(0.0, 1.0);
@@ -2017,7 +2133,11 @@ fn paint_now_playing_more_menu(
                 let resp = ui.interact(
                     r,
                     Id::unique(("np_more_row", idx)),
-                    if menu_t > 0.6 { Sense::click() } else { Sense::hover() },
+                    if menu_t > 0.6 {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
                 );
                 if resp.is_pointer_button_down_on() || resp.hovered() {
                     ui.painter().rect_filled(
@@ -2055,8 +2175,11 @@ fn paint_now_playing_more_menu(
                         vec2(bw, 22.0 * scale),
                     );
                     if b_active {
-                        ui.painter()
-                            .rect_filled(br, CornerRadius::same(11), theme.tertiary_container);
+                        ui.painter().rect_filled(
+                            br,
+                            CornerRadius::same(11),
+                            theme.tertiary_container,
+                        );
                     }
                     paint_medium_text(
                         ui.painter(),
@@ -2147,7 +2270,11 @@ fn paint_blurred_cover_backdrop(
 
     if let Some((from_tex, _)) = blur_from {
         if mix < 0.995 {
-            let from_op = if blur_target.is_some() { a } else { a * (1.0 - mix) };
+            let from_op = if blur_target.is_some() {
+                a
+            } else {
+                a * (1.0 - mix)
+            };
             paint_tex(from_tex, from_op);
         }
     }
@@ -2186,12 +2313,7 @@ fn paint_blurred_cover_backdrop(
     }
 }
 
-fn compute_enlarged_cover_uv(
-    tex: &TextureHandle,
-    rect: Rect,
-    screen: Rect,
-    phase: f32,
-) -> Rect {
+fn compute_enlarged_cover_uv(tex: &TextureHandle, rect: Rect, screen: Rect, phase: f32) -> Rect {
     const COVER_ZOOM: f32 = 1.52;
     let [tw, th] = tex.resolution();
     let tex_aspect = (tw.max(1) as f32) / (th.max(1) as f32);

@@ -77,7 +77,9 @@ pub fn extract_set_cookies<T>(resp: &ureq::http::Response<T>) -> Vec<String> {
         .collect()
 }
 
-pub fn extract_cookie_map<T>(resp: &ureq::http::Response<T>) -> std::collections::HashMap<String, String> {
+pub fn extract_cookie_map<T>(
+    resp: &ureq::http::Response<T>,
+) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
     for raw in extract_set_cookies(resp) {
         let pair = raw.split(';').next().unwrap_or("");

@@ -67,12 +67,9 @@ pub fn bold_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Respons
         .layout(text.to_string(), font.clone(), color, max_w);
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = ui.painter().layout(
-            text.to_string(),
-            font,
-            color.gamma_multiply(0.88),
-            max_w,
-        );
+        let g2 = ui
+            .painter()
+            .layout(text.to_string(), font, color.gamma_multiply(0.88), max_w);
         ui.painter().galley(rect.min + vec2(0.48, 0.0), g2, color);
     }
     ui.painter().galley(rect.min, galley, color);
@@ -88,12 +85,9 @@ pub fn medium_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Respo
         .layout(text.to_string(), font.clone(), color, max_w);
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = ui.painter().layout(
-            text.to_string(),
-            font,
-            color.gamma_multiply(0.55),
-            max_w,
-        );
+        let g2 = ui
+            .painter()
+            .layout(text.to_string(), font, color.gamma_multiply(0.55), max_w);
         ui.painter().galley(rect.min + vec2(0.32, 0.0), g2, color);
     }
     ui.painter().galley(rect.min, galley, color);
@@ -225,7 +219,9 @@ pub fn apply_pending_android_ime_before_edit(
         return (false, false);
     }
     let ev = ctx.data_mut(|d| {
-        let cur = d.get_temp::<ImeFrameEvents>(ime_events_id()).unwrap_or_default();
+        let cur = d
+            .get_temp::<ImeFrameEvents>(ime_events_id())
+            .unwrap_or_default();
         d.insert_temp(ime_events_id(), ImeFrameEvents::default());
         cur
     });
@@ -234,9 +230,10 @@ pub fn apply_pending_android_ime_before_edit(
         let c_start = utf16_to_char_idx(value, sel_start);
         let c_end = utf16_to_char_idx(value, sel_end);
         let mut te_state = egui::text_edit::TextEditState::load(ctx, edit_id).unwrap_or_default();
-        te_state
-            .cursor
-            .set_char_range(Some(CCursorRange::two(CCursor::new(c_start), CCursor::new(c_end))));
+        te_state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(c_start),
+            CCursor::new(c_end),
+        )));
         te_state.store(ctx, edit_id);
     }
     (ev.submit_pressed, ev.dismissed)
@@ -327,62 +324,64 @@ pub fn m3e_text_field(
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.spacing_mut().interact_size.y = 24.0;
-                if let Some(ic) = leading_icon {
-                    let (r, _) = ui.allocate_exact_size(vec2(18.0, 22.0), Sense::hover());
-                    paint_icon(
-                        ui.painter(),
-                        r.center(),
-                        17.0,
-                        ic,
-                        if was_focused {
-                            theme.primary
-                        } else {
-                            theme.on_surface_variant
-                        },
-                    );
-                }
-                let has_clear = !value.is_empty();
-                let reserve = if has_clear { 30.0 } else { 4.0 };
-                let edit_w = (ui.available_width() - reserve).max(60.0);
-                let edit = ui.add(
-                    egui::TextEdit::singleline(value)
-                        .id(edit_id)
-                        .frame(egui::Frame::NONE)
-                        .margin(Margin::ZERO)
-                        .align(Align2::LEFT_CENTER)
-                        .desired_width(edit_w)
-                        .font(font_regular(14.5))
-                        .text_color(theme.on_surface)
-                        .hint_text(
-                            RichText::new(hint)
-                                .size(14.5)
-                                .color(theme.on_surface_variant.gamma_multiply(0.75)),
-                        ),
-                );
-                if has_clear {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let (cr, cresp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-                        ui.painter().circle_filled(
-                            cr.center(),
-                            10.0,
-                            theme.surface_container_low,
-                        );
+                    if let Some(ic) = leading_icon {
+                        let (r, _) = ui.allocate_exact_size(vec2(18.0, 22.0), Sense::hover());
                         paint_icon(
                             ui.painter(),
-                            cr.center(),
-                            10.0,
-                            Icon::Close,
-                            theme.on_surface_variant,
+                            r.center(),
+                            17.0,
+                            ic,
+                            if was_focused {
+                                theme.primary
+                            } else {
+                                theme.on_surface_variant
+                            },
                         );
-                        if cresp.clicked() {
-                            value.clear();
-                            clear_clicked = true;
-                            queue_ime_sync_text(ui.ctx(), "");
-                        }
-                    });
-                }
-                edit
-            })
+                    }
+                    let has_clear = !value.is_empty();
+                    let reserve = if has_clear { 30.0 } else { 4.0 };
+                    let edit_w = (ui.available_width() - reserve).max(60.0);
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(value)
+                            .id(edit_id)
+                            .frame(egui::Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .align(Align2::LEFT_CENTER)
+                            .desired_width(edit_w)
+                            .font(font_regular(14.5))
+                            .text_color(theme.on_surface)
+                            .hint_text(
+                                RichText::new(hint)
+                                    .size(14.5)
+                                    .color(theme.on_surface_variant.gamma_multiply(0.75)),
+                            ),
+                    );
+                    if has_clear {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (cr, cresp) =
+                                ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                            ui.painter().circle_filled(
+                                cr.center(),
+                                10.0,
+                                theme.surface_container_low,
+                            );
+                            paint_icon(
+                                ui.painter(),
+                                cr.center(),
+                                10.0,
+                                Icon::Close,
+                                theme.on_surface_variant,
+                            );
+                            if cresp.clicked() {
+                                value.clear();
+                                clear_clicked = true;
+                                queue_ime_sync_text(ui.ctx(), "");
+                            }
+                        });
+                    }
+                    edit
+                },
+            )
             .inner
         });
     let edit = frame_resp.inner;
@@ -435,12 +434,7 @@ pub fn icon_button(
 }
 
 /// MD3E Expressive Pill Button (`primary` when selected, `surface_container_high` when unselected).
-pub fn pill_button(
-    ui: &mut Ui,
-    label: &str,
-    selected: bool,
-    theme: &BusicTheme,
-) -> Response {
+pub fn pill_button(ui: &mut Ui, label: &str, selected: bool, theme: &BusicTheme) -> Response {
     let bg = if selected {
         theme.primary
     } else {
@@ -463,9 +457,7 @@ pub fn filled_pill_button(
     fg: Color32,
 ) -> Response {
     let font = font_medium(13.5);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font, fg);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, fg);
     let icon_pad = if icon.is_some() { 20.0 } else { 0.0 };
     let desired = vec2((galley.size().x + 32.0 + icon_pad).max(66.0), 39.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
@@ -556,7 +548,11 @@ pub fn connected_button_group<T: Copy + PartialEq>(
         let seg_rect = Rect::from_min_size(pos2(cursor_x, group_rect.top()), vec2(seg_w, h));
         cursor_x += seg_w + gap;
 
-        let resp = ui.interact(seg_rect, Id::unique((id_salt, "seg_btn", i)), Sense::click());
+        let resp = ui.interact(
+            seg_rect,
+            Id::unique((id_salt, "seg_btn", i)),
+            Sense::click(),
+        );
         if resp.clicked() {
             selected_out = Some(*val);
         }
@@ -570,9 +566,23 @@ pub fn connected_button_group<T: Copy + PartialEq>(
         let font = font_medium(13.0);
         let clipped = truncate_to_width(ui.painter(), label, font, (seg_w - 12.0).max(20.0));
         if m > 0.5 {
-            paint_bold_text(ui.painter(), seg_rect.center(), Align2::CENTER_CENTER, &clipped, 13.0, fg);
+            paint_bold_text(
+                ui.painter(),
+                seg_rect.center(),
+                Align2::CENTER_CENTER,
+                &clipped,
+                13.0,
+                fg,
+            );
         } else {
-            paint_medium_text(ui.painter(), seg_rect.center(), Align2::CENTER_CENTER, &clipped, 13.0, fg);
+            paint_medium_text(
+                ui.painter(),
+                seg_rect.center(),
+                Align2::CENTER_CENTER,
+                &clipped,
+                13.0,
+                fg,
+            );
         }
     }
 
@@ -625,7 +635,13 @@ pub fn toggle_switch(ui: &mut Ui, on: &mut bool, theme: &BusicTheme) -> Response
             theme.primary.b(),
             alpha,
         );
-        paint_icon(ui.painter(), thumb_center, 11.5 * tc, Icon::Check, check_col);
+        paint_icon(
+            ui.painter(),
+            thumb_center,
+            11.5 * tc,
+            Icon::Check,
+            check_col,
+        );
     }
 
     resp
@@ -801,10 +817,7 @@ fn paint_artwork_rect_inner(
     let c0 = color32_from_rgb(palette.start).gamma_multiply(a);
     let c1 = color32_from_rgb(palette.end);
     painter.rect_filled(rect, CornerRadius::same(r_u8), c0);
-    let lower = Rect::from_min_max(
-        pos2(rect.left(), rect.center().y),
-        rect.right_bottom(),
-    );
+    let lower = Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.right_bottom());
     painter.rect_filled(
         lower,
         CornerRadius {
@@ -885,11 +898,8 @@ pub fn section_header(
                     SpringSpec::FAST_SPATIAL,
                 );
                 let r = Rect::from_center_size(slot.center(), slot.size() * sc);
-                ui.painter().rect_filled(
-                    r,
-                    CornerRadius::same(15),
-                    theme.secondary_container,
-                );
+                ui.painter()
+                    .rect_filled(r, CornerRadius::same(15), theme.secondary_container);
                 paint_medium_text(
                     ui.painter(),
                     pos2(r.center().x - 4.5, r.center().y),
@@ -961,7 +971,10 @@ pub fn track_row_segmented(
     );
     let row_rect = Rect::from_center_size(
         raw_rect.center(),
-        vec2(raw_rect.width() * press_scale, raw_rect.height() * (0.5 + 0.5 * press_scale)),
+        vec2(
+            raw_rect.width() * press_scale,
+            raw_rect.height() * (0.5 + 0.5 * press_scale),
+        ),
     );
 
     let bg = if is_current {
@@ -983,7 +996,10 @@ pub fn track_row_segmented(
     // Cover artwork (48x48, 14dp expressive rounded square)
     let cover_size = 48.0;
     let cover_rect = Rect::from_min_size(
-        pos2(row_rect.left() + 10.0, row_rect.center().y - cover_size * 0.5),
+        pos2(
+            row_rect.left() + 10.0,
+            row_rect.center().y - cover_size * 0.5,
+        ),
         vec2(cover_size, cover_size),
     );
     paint_artwork_rect(
@@ -1030,7 +1046,13 @@ pub fn track_row_segmented(
     } else {
         theme.on_surface_variant
     };
-    paint_icon(ui.painter(), more_rect.center(), 16.0, Icon::MoreDots, secondary_fg);
+    paint_icon(
+        ui.painter(),
+        more_rect.center(),
+        16.0,
+        Icon::MoreDots,
+        secondary_fg,
+    );
 
     // Duration label
     let dur_str = if track.duration_ms > 0 {
@@ -1046,7 +1068,10 @@ pub fn track_row_segmented(
             .layout_no_wrap(dur_str.clone(), font_regular(11.5), secondary_fg);
         let w = g.size().x;
         ui.painter().galley(
-            pos2(more_rect.left() - w - 4.0, row_rect.center().y - g.size().y * 0.5),
+            pos2(
+                more_rect.left() - w - 4.0,
+                row_rect.center().y - g.size().y * 0.5,
+            ),
             g,
             secondary_fg,
         );
@@ -1095,10 +1120,7 @@ pub fn track_row_segmented(
             .painter()
             .layout_no_wrap(badge.to_string(), font_bold(9.8), fg_chip);
         let cw = bg_galley.size().x + 10.0;
-        let chip_rect = Rect::from_min_size(
-            pos2(sub_x, row_rect.center().y + 3.0),
-            vec2(cw, 16.0),
-        );
+        let chip_rect = Rect::from_min_size(pos2(sub_x, row_rect.center().y + 3.0), vec2(cw, 16.0));
         ui.painter()
             .rect_filled(chip_rect, CornerRadius::same(6), bg_chip);
         ui.painter().galley(
@@ -1192,7 +1214,11 @@ fn mini_anchor_id() -> Id {
 #[inline]
 pub fn mini_player_surface_color(theme: &BusicTheme) -> Color32 {
     if theme.dark {
-        lerp_color(theme.surface_container_highest, theme.primary_container, 0.28)
+        lerp_color(
+            theme.surface_container_highest,
+            theme.primary_container,
+            0.28,
+        )
     } else {
         lerp_color(theme.surface_container_high, theme.primary_container, 0.34)
     }
@@ -1293,13 +1319,8 @@ pub fn floating_bottom_dock(
         0.0
     };
     ctx.data_mut(|d| d.insert_temp(nav_tgt_id, nav_target));
-    let nav_t = animate_spring(
-        ctx,
-        Id::unique("m3e_dock_nav_open"),
-        nav_target,
-        DOCK_MORPH,
-    )
-    .clamp(0.0, 1.0);
+    let nav_t = animate_spring(ctx, Id::unique("m3e_dock_nav_open"), nav_target, DOCK_MORPH)
+        .clamp(0.0, 1.0);
 
     let mini_t = animate_spring(
         ctx,
@@ -1336,8 +1357,10 @@ pub fn floating_bottom_dock(
     let hide_slide_y = (1.0 - dock_vis) * 24.0;
     let rest_bottom_y = screen.bottom() - state.insets.bottom - 10.0 + hide_slide_y;
     let dock_left = screen.center().x - dock_w * 0.5;
-    let rest_dock_rect =
-        Rect::from_min_size(pos2(dock_left, rest_bottom_y - dock_h), vec2(dock_w, dock_h));
+    let rest_dock_rect = Rect::from_min_size(
+        pos2(dock_left, rest_bottom_y - dock_h),
+        vec2(dock_w, dock_h),
+    );
 
     let outer_r = egui::lerp(24.0f32..=28.0f32, nav_t);
     let mini_r = egui::lerp(24.0f32..=22.0f32, nav_t);
@@ -1474,7 +1497,10 @@ pub fn floating_bottom_dock(
                 let dur_ms = state.playback.duration_ms.max(track.duration_ms).max(0);
                 let scrub_id = Id::unique("m3e_mini_scrub_ms");
                 let scrub_hit_rect = Rect::from_min_max(
-                    pos2(mini_rect.left() + 12.0, (mini_rect.bottom() - 18.0).max(mini_rect.top())),
+                    pos2(
+                        mini_rect.left() + 12.0,
+                        (mini_rect.bottom() - 18.0).max(mini_rect.top()),
+                    ),
                     pos2(mini_rect.right() - 12.0, mini_rect.bottom()),
                 );
                 let scrub_resp = ui.interact(
@@ -1486,7 +1512,8 @@ pub fn floating_bottom_dock(
                         Sense::hover()
                     },
                 );
-                let mut active_scrub_ms = ctx.data(|d| d.get_temp::<Option<i64>>(scrub_id).flatten());
+                let mut active_scrub_ms =
+                    ctx.data(|d| d.get_temp::<Option<i64>>(scrub_id).flatten());
                 if (scrub_resp.dragged() || scrub_resp.clicked()) && dur_ms > 0 {
                     if let Some(p) = scrub_resp.interact_pointer_pos() {
                         let pad = 6.0;
@@ -1558,14 +1585,10 @@ pub fn floating_bottom_dock(
 
                 // Controls pinned on the right edge (vertical center of upper 52dp content row)
                 let y_mid = mini_rect.top() + (mini_h - 16.0).max(20.0) * 0.5;
-                let next_rect = Rect::from_center_size(
-                    pos2(mini_rect.right() - 22.0, y_mid),
-                    vec2(32.0, 36.0),
-                );
-                let play_rect = Rect::from_center_size(
-                    pos2(mini_rect.right() - 59.0, y_mid),
-                    vec2(36.0, 36.0),
-                );
+                let next_rect =
+                    Rect::from_center_size(pos2(mini_rect.right() - 22.0, y_mid), vec2(32.0, 36.0));
+                let play_rect =
+                    Rect::from_center_size(pos2(mini_rect.right() - 59.0, y_mid), vec2(36.0, 36.0));
                 let open_rect = Rect::from_min_max(
                     mini_rect.min,
                     pos2(
@@ -1590,7 +1613,11 @@ pub fn floating_bottom_dock(
                 let mut raw_drag_y = ctx.data(|d| d.get_temp::<f32>(swipe_y_id).unwrap_or(0.0));
                 if open_resp.dragged() {
                     let delta = open_resp.drag_delta();
-                    if raw_drag_y <= -6.0 || (raw_drag.abs() < 6.0 && delta.y < 0.0 && delta.y.abs() > delta.x.abs() * 1.1) {
+                    if raw_drag_y <= -6.0
+                        || (raw_drag.abs() < 6.0
+                            && delta.y < 0.0
+                            && delta.y.abs() > delta.x.abs() * 1.1)
+                    {
                         raw_drag_y = (raw_drag_y + delta.y).clamp(-80.0, 0.0);
                         if raw_drag_y <= -24.0 {
                             state.show_now_playing = true;
@@ -1691,7 +1718,11 @@ pub fn floating_bottom_dock(
                     sub_s,
                     font_regular(11.3),
                     theme.on_primary_container.gamma_multiply(
-                        (if active_scrub_ms.is_some() { 0.95 } else { 0.74 }) * mini_alpha,
+                        (if active_scrub_ms.is_some() {
+                            0.95
+                        } else {
+                            0.74
+                        }) * mini_alpha,
                     ),
                 );
 
@@ -1717,7 +1748,11 @@ pub fn floating_bottom_dock(
                 let play_resp = ui.interact(
                     play_rect,
                     Id::unique("dock_play_toggle"),
-                    if dock_vis > 0.7 { Sense::click() } else { Sense::hover() },
+                    if dock_vis > 0.7 {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
                 );
                 let play_morph = animate_spring(
                     ctx,
@@ -1728,7 +1763,11 @@ pub fn floating_bottom_dock(
                 let play_sc = animate_spring(
                     ctx,
                     Id::unique("m3e_mini_press"),
-                    if play_resp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                    if play_resp.is_pointer_button_down_on() {
+                        0.88
+                    } else {
+                        1.0
+                    },
                     SpringSpec::FAST_SPATIAL,
                 );
                 let play_draw =
@@ -1756,12 +1795,20 @@ pub fn floating_bottom_dock(
                 let next_resp = ui.interact(
                     next_rect,
                     Id::unique("dock_next_track"),
-                    if dock_vis > 0.7 { Sense::click() } else { Sense::hover() },
+                    if dock_vis > 0.7 {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
                 );
                 let next_sc = animate_spring(
                     ctx,
                     Id::unique("m3e_mini_next_press"),
-                    if next_resp.is_pointer_button_down_on() { 0.86 } else { 1.0 },
+                    if next_resp.is_pointer_button_down_on() {
+                        0.86
+                    } else {
+                        1.0
+                    },
                     SpringSpec::FAST_SPATIAL,
                 );
                 if next_resp.is_pointer_button_down_on() || next_resp.hovered() {
@@ -1819,10 +1866,8 @@ pub fn floating_bottom_dock(
             // ===== Lower Unified Navigation Strip (smoothly collapses to 0dp on sub-pages) =====
             if nav_t > 0.02 {
                 let nav_top = dock_rect.top() + outer_pad + mini_h + gap_h;
-                let nav_clip = Rect::from_min_size(
-                    pos2(inner_left, nav_top),
-                    vec2(inner_w, nav_h.max(0.0)),
-                );
+                let nav_clip =
+                    Rect::from_min_size(pos2(inner_left, nav_top), vec2(inner_w, nav_h.max(0.0)));
                 let nav_alpha = smoothstep(0.18, 0.90, nav_t) * eff_vis;
                 let nav_dy = -(1.0 - nav_t) * 10.0;
                 // Logical full-height 44dp strip tucked smoothly inside `nav_clip`
@@ -1877,7 +1922,10 @@ pub fn floating_bottom_dock(
                 let interactive_nav = show_nav && nav_t > 0.65 && eff_vis > 0.7 && !np_taking_mini;
                 for (i, (tab, active_icon, inactive_icon, label)) in tabs.into_iter().enumerate() {
                     let tab_rect = Rect::from_min_size(
-                        pos2(nav_full_rect.left() + 2.0 + i as f32 * half_w, nav_full_rect.top()),
+                        pos2(
+                            nav_full_rect.left() + 2.0 + i as f32 * half_w,
+                            nav_full_rect.top(),
+                        ),
                         vec2(half_w, nav_h_full),
                     );
                     let resp = ui.interact(
@@ -1892,7 +1940,11 @@ pub fn floating_bottom_dock(
                     let tab_sc = animate_spring(
                         ctx,
                         Id::unique(("dock_tab_sc", i)),
-                        if resp.is_pointer_button_down_on() { 0.93 } else { 1.0 },
+                        if resp.is_pointer_button_down_on() {
+                            0.93
+                        } else {
+                            1.0
+                        },
                         SpringSpec::FAST_SPATIAL,
                     );
                     let active = state.bottom_tab == tab;
@@ -1903,7 +1955,11 @@ pub fn floating_bottom_dock(
                     }
                     .gamma_multiply(nav_alpha);
 
-                    let label_font = if active { font_bold(12.8) } else { font_medium(12.8) };
+                    let label_font = if active {
+                        font_bold(12.8)
+                    } else {
+                        font_medium(12.8)
+                    };
                     let galley = nav_painter.layout_no_wrap(label.to_string(), label_font, fg);
                     let icon_sz = 18.0 * tab_sc;
                     let gap_il = 6.0;
@@ -1968,11 +2024,8 @@ pub fn modal_bottom_sheet(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
-            ui.painter().rect_filled(
-                screen,
-                0.0,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 142),
-            );
+            ui.painter()
+                .rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 142));
             if resp.clicked() {
                 dismissed = true;
             }

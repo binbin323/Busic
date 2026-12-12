@@ -203,7 +203,12 @@ fn build_lyrics_layout_cache(
             active_pt
         };
         let main_font = font_bold(line_pt);
-        let main_galley = painter.layout(line.text.clone(), main_font.clone(), Color32::WHITE, content_w);
+        let main_galley = painter.layout(
+            line.text.clone(),
+            main_font.clone(),
+            Color32::WHITE,
+            content_w,
+        );
         let mut main_height = main_galley.size().y;
 
         let word_line_h = line_pt * 1.32;
@@ -212,7 +217,8 @@ fn build_lyrics_layout_cache(
             let mut cur_row: Vec<CachedWordItem> = Vec::new();
             let mut row_w = 0.0f32;
             for word in &line.words {
-                let g = painter.layout_no_wrap(word.text.clone(), main_font.clone(), Color32::WHITE);
+                let g =
+                    painter.layout_no_wrap(word.text.clone(), main_font.clone(), Color32::WHITE);
                 let ww = g.size().x;
                 if row_w > 0.0 && row_w + ww > content_w - 4.0 {
                     word_rows.push(CachedWordRow {
@@ -241,7 +247,12 @@ fn build_lyrics_layout_cache(
 
         let mut sub_h = 0.0f32;
         let bg_galley = line.background_line.as_deref().map(|bg| {
-            let g = painter.layout(format!("({})", bg.text), bg_font.clone(), Color32::WHITE, content_w);
+            let g = painter.layout(
+                format!("({})", bg.text),
+                bg_font.clone(),
+                Color32::WHITE,
+                content_w,
+            );
             sub_h += g.size().y + 4.0;
             g
         });
@@ -250,7 +261,8 @@ fn build_lyrics_layout_cache(
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
                 .map(|r| {
-                    let g = painter.layout(r.to_string(), roma_font.clone(), Color32::WHITE, content_w);
+                    let g =
+                        painter.layout(r.to_string(), roma_font.clone(), Color32::WHITE, content_w);
                     sub_h += g.size().y + 4.0;
                     g
                 })
@@ -262,7 +274,12 @@ fn build_lyrics_layout_cache(
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
                 .map(|t| {
-                    let g = painter.layout(t.to_string(), trans_font.clone(), Color32::WHITE, content_w);
+                    let g = painter.layout(
+                        t.to_string(),
+                        trans_font.clone(),
+                        Color32::WHITE,
+                        content_w,
+                    );
                     sub_h += g.size().y + 4.0;
                     g
                 })
@@ -307,7 +324,10 @@ fn visible_line_range(lines: &[CachedLyricLine], vis_min_y: f32, vis_max_y: f32)
     }
     let start = lines.partition_point(|l| l.y_top + l.block_height < vis_min_y);
     let end = lines.partition_point(|l| l.y_top <= vis_max_y);
-    (start.min(lines.len()), end.clamp(start.min(lines.len()), lines.len()))
+    (
+        start.min(lines.len()),
+        end.clamp(start.min(lines.len()), lines.len()),
+    )
 }
 
 /// Binary-searches the cached lyric blocks to find the line closest to `target_y` in O(log N).
@@ -362,11 +382,7 @@ fn step_smooth_lyric_clock(
 }
 
 /// Integrates one frame of the critically-damped lyrics auto-scroll spring.
-fn step_lyric_scroll_spring(
-    spring: &mut LyricScrollSpring,
-    target_y: f32,
-    now_s: f64,
-) -> bool {
+fn step_lyric_scroll_spring(spring: &mut LyricScrollSpring, target_y: f32, now_s: f64) -> bool {
     let dt = ((now_s - spring.last_time_s) as f32).clamp(0.0, 0.05);
     spring.last_time_s = now_s;
     if dt <= 0.0 {
@@ -494,8 +510,10 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
 
     // Track pointer drag inside lyrics viewport BEFORE ScrollArea runs so slow drags never fight auto-scroll
     let ptr_id = Id::unique("busic_lyric_ptr_tracker");
-    let mut ptr_tracker =
-        ctx.data(|d| d.get_temp::<LyricPointerTracker>(ptr_id).unwrap_or_default());
+    let mut ptr_tracker = ctx.data(|d| {
+        d.get_temp::<LyricPointerTracker>(ptr_id)
+            .unwrap_or_default()
+    });
     if primary_pressed {
         let in_vp = interact_pos.is_some_and(|p| scroll_vp_rect.contains(p));
         ptr_tracker.press_origin = interact_pos;
@@ -514,8 +532,7 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
 
     let user_dragging_lyrics = !selection_mode
         && ((primary_down && ptr_tracker.in_viewport && ptr_tracker.dragged_vertical)
-            || (wheel_y.abs() > 0.5
-                && interact_pos.is_some_and(|p| scroll_vp_rect.contains(p))));
+            || (wheel_y.abs() > 0.5 && interact_pos.is_some_and(|p| scroll_vp_rect.contains(p))));
     if user_dragging_lyrics {
         state.lyrics_auto_scroll = false;
         state.lyrics_last_manual_scroll = Some(Instant::now());
@@ -523,8 +540,8 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
     }
 
     // Auto-resume smooth scrolling 3.5s after user finishes scrolling & coasting
-    let resume_timeout =
-        Duration::from_secs(MANUAL_SCROLL_RESUME_SECS) + Duration::from_millis(MANUAL_SCROLL_RESUME_EXTRA_MS);
+    let resume_timeout = Duration::from_secs(MANUAL_SCROLL_RESUME_SECS)
+        + Duration::from_millis(MANUAL_SCROLL_RESUME_EXTRA_MS);
     if !selection_mode
         && !state.lyrics_auto_scroll
         && !(primary_down && ptr_tracker.in_viewport)
@@ -734,7 +751,9 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
     let focus_weights: Vec<f32> = if let Some(cache) = layout_cache.as_ref() {
         let n = cache.lines.len();
         let (weights, anim) = ctx.data_mut(|d| {
-            let mut fw = d.get_temp::<LyricFocusWeights>(focus_id).unwrap_or_default();
+            let mut fw = d
+                .get_temp::<LyricFocusWeights>(focus_id)
+                .unwrap_or_default();
             if fw.track_id != track_id || fw.weights.len() != n {
                 fw.track_id = track_id.clone();
                 fw.weights = vec![0.0; n];
@@ -811,8 +830,8 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
     } else {
         None
     };
-    let pointer_on_guide_pill = interact_pos
-        .is_some_and(|p| guide_seek_rect.is_some_and(|r| r.expand(5.0).contains(p)));
+    let pointer_on_guide_pill =
+        interact_pos.is_some_and(|p| guide_seek_rect.is_some_and(|r| r.expand(5.0).contains(p)));
 
     let mut scroll_area = ScrollArea::vertical()
         .id_salt(("busic_lyrics_scroll", &track_id))
@@ -976,7 +995,11 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
             let is_preview = manual_browsing && preview_idx == Some(idx);
             let dist = active_idx_for_frame.map(|a| a.abs_diff(idx)).unwrap_or(2);
             let is_selected = selection_mode && state.lyrics_selected_indices.contains(&idx);
-            let focus = focus_weights.get(idx).copied().unwrap_or(if is_active { 1.0 } else { 0.0 });
+            let focus =
+                focus_weights
+                    .get(idx)
+                    .copied()
+                    .unwrap_or(if is_active { 1.0 } else { 0.0 });
             let hold_progress = match lp_state {
                 Some(lp) if !lp.triggered && lp.line_idx == idx => {
                     ((now_s - lp.start_time - 0.08) / (LONG_PRESS_DURATION_S - 0.08))
@@ -1114,7 +1137,10 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
     // Observe actual scroll offset for seamless spring handoff & fling-inertia detection
     let actual_scroll_y = scroll_out.state.clamped_offset().y;
     let coasting = (actual_scroll_y - ptr_tracker.last_scroll_y).abs() > 0.5;
-    if !selection_mode && !state.lyrics_auto_scroll && (coasting || (primary_down && ptr_tracker.in_viewport)) {
+    if !selection_mode
+        && !state.lyrics_auto_scroll
+        && (coasting || (primary_down && ptr_tracker.in_viewport))
+    {
         state.lyrics_last_manual_scroll = Some(Instant::now());
     }
     ptr_tracker.last_scroll_y = actual_scroll_y;
@@ -1159,7 +1185,11 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
         let p_sc = animate_spring(
             &ctx,
             Id::unique("lyrics_seek_pill_sc"),
-            if p_resp.is_pointer_button_down_on() { 0.92 } else { 1.0 },
+            if p_resp.is_pointer_button_down_on() {
+                0.92
+            } else {
+                1.0
+            },
             SpringSpec::FAST_SPATIAL,
         );
         let p_draw = Rect::from_center_size(pill_rect.center(), pill_rect.size() * p_sc);
@@ -1249,7 +1279,8 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
                 } else {
                     state.t("全选", "All")
                 };
-                if lyrics_pill_chip(ui, "sel_all", sel_all_lbl, all_selected, false, &sc).clicked() {
+                if lyrics_pill_chip(ui, "sel_all", sel_all_lbl, all_selected, false, &sc).clicked()
+                {
                     if all_selected {
                         state.lyrics_selected_indices.clear();
                     } else {
@@ -1257,11 +1288,15 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
                     }
                 }
 
-                if has_roma && lyrics_pill_chip(ui, "sel_roma", "音", show_roma, false, &sc).clicked() {
+                if has_roma
+                    && lyrics_pill_chip(ui, "sel_roma", "音", show_roma, false, &sc).clicked()
+                {
                     state.toggle_lyrics_romaji();
                 }
 
-                if has_trans && lyrics_pill_chip(ui, "sel_trans", "译", show_trans, false, &sc).clicked() {
+                if has_trans
+                    && lyrics_pill_chip(ui, "sel_trans", "译", show_trans, false, &sc).clicked()
+                {
                     state.toggle_lyrics_translation();
                 }
             });
@@ -1303,7 +1338,9 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
                 format!("Copy Selected ({selected_count})")
             }
         } else {
-            state.t("点选歌词进行多选复制", "Tap lines to select").to_string()
+            state
+                .t("点选歌词进行多选复制", "Tap lines to select")
+                .to_string()
         };
         let galley = ui
             .painter()
@@ -1402,7 +1439,9 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
                 state.show_lyrics_settings_sheet = true;
             }
 
-            if lyrics_pill_chip(ui, "bar_match", state.t("匹配", "Match"), false, false, &sc).clicked() {
+            if lyrics_pill_chip(ui, "bar_match", state.t("匹配", "Match"), false, false, &sc)
+                .clicked()
+            {
                 if let Some(t) = &state.playback.current_track {
                     state.lyrics_search_query = format!("{} {}", t.title, t.artist);
                 }
@@ -1457,10 +1496,7 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
             }
         }
 
-        let display_pos = state
-            .seek_drag_ms
-            .unwrap_or(smooth_playback_ms)
-            .max(0);
+        let display_pos = state.seek_drag_ms.unwrap_or(smooth_playback_ms).max(0);
         let frac = (display_pos as f32 / dur_ms as f32).clamp(0.0, 1.0);
         let scrub_bloom = animate_spring(
             &ctx,
@@ -1482,7 +1518,8 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
             );
         }
         let thumb_r = egui::lerp(4.2f32..=7.0f32, scrub_bloom);
-        let thumb_x = (track_r.left() + avail_w * frac).clamp(track_r.left() + thumb_r, track_r.right() - thumb_r);
+        let thumb_x = (track_r.left() + avail_w * frac)
+            .clamp(track_r.left() + thumb_r, track_r.right() - thumb_r);
         ui.painter()
             .circle_filled(pos2(thumb_x, track_r.center().y), thumb_r, sc.accent);
 
@@ -1496,7 +1533,8 @@ pub fn show_lyrics_stage(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme
             Align2::LEFT_CENTER,
             format_duration_ms(display_pos),
             egui::FontId::monospace(11.5),
-            sc.ink.gamma_multiply(if is_scrubbing { 0.96 } else { 0.68 }),
+            sc.ink
+                .gamma_multiply(if is_scrubbing { 0.96 } else { 0.68 }),
         );
         ui.painter().text(
             pos2(row_r.right(), cy),
@@ -1635,8 +1673,11 @@ fn paint_interlude_dots(
         };
         let alpha = (0.28 + 0.52 * fill + 0.20 * pulse).clamp(0.0, 1.0);
         let rad = 3.2 + 1.0 * fill + 0.4 * pulse;
-        ui.painter()
-            .circle_filled(pos2(start_x + i as f32 * 14.0, cy), rad, ink.gamma_multiply(alpha));
+        ui.painter().circle_filled(
+            pos2(start_x + i as f32 * 14.0, cy),
+            rad,
+            ink.gamma_multiply(alpha),
+        );
     }
 }
 
@@ -1678,7 +1719,8 @@ fn paint_cached_lyric_line(
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(16),
-                sc.accent.gamma_multiply((if sc.dark { 0.24 } else { 0.14 }) * edge),
+                sc.accent
+                    .gamma_multiply((if sc.dark { 0.24 } else { 0.14 }) * edge),
             );
             ui.painter().rect_stroke(
                 rect,
@@ -1737,7 +1779,10 @@ fn paint_cached_lyric_line(
     }
 
     let text_rect = Rect::from_min_max(
-        pos2(rect.left() + sel_pad_x + checkbox_reserve, rect.top() + sel_pad_y),
+        pos2(
+            rect.left() + sel_pad_x + checkbox_reserve,
+            rect.top() + sel_pad_y,
+        ),
         pos2(rect.right() - sel_pad_x, rect.bottom() - sel_pad_y),
     );
 
@@ -1747,16 +1792,18 @@ fn paint_cached_lyric_line(
     } else {
         let base_sc = egui::lerp(0.89f32..=1.0f32, focus);
         let preview_boost = if is_preview && focus < 0.5 { 0.04 } else { 0.0 };
-        let press_dip = if resp.is_pointer_button_down_on() { 0.975 } else { 1.0 };
+        let press_dip = if resp.is_pointer_button_down_on() {
+            0.975
+        } else {
+            1.0
+        };
         ((base_sc + preview_boost).min(1.0)) * press_dip
     };
 
     let needs_gpu_scale = (target_scale - 1.0).abs() > 0.002;
     let start_shape_idx = needs_gpu_scale.then(|| {
-        ui.ctx().graphics(|gx| {
-            gx.get(ui.layer_id())
-                .map_or(ShapeIdx(0), |l| l.next_idx())
-        })
+        ui.ctx()
+            .graphics(|gx| gx.get(ui.layer_id()).map_or(ShapeIdx(0), |l| l.next_idx()))
     });
 
     // Smooth opacity ramp (with higher visibility while manually browsing lyrics)
@@ -1789,7 +1836,8 @@ fn paint_cached_lyric_line(
     let faux_bold = !has_native_bold_cjk();
     let painter = ui.painter();
 
-    let use_karaoke_rows = !selection_mode && karaoke && !cached.word_rows.is_empty() && focus > 0.03;
+    let use_karaoke_rows =
+        !selection_mode && karaoke && !cached.word_rows.is_empty() && focus > 0.03;
     if use_karaoke_rows {
         let dim_alpha = egui::lerp(inactive_alpha..=0.40f32, focus);
         let dim_color = sc.ink.gamma_multiply(dim_alpha * edge);
@@ -1857,7 +1905,11 @@ fn paint_cached_lyric_line(
         };
         let gpos = pos2(gx, text_rect.top() + lift_y);
         if (active_weight > 0.25 || is_selected) && faux_bold && !cached.main_is_ascii {
-            let bold_strength = if is_selected { 0.88 } else { 0.88 * active_weight };
+            let bold_strength = if is_selected {
+                0.88
+            } else {
+                0.88 * active_weight
+            };
             painter.add(Shape::galley_with_override_text_color(
                 pos2(gpos.x + 0.52, gpos.y),
                 Arc::clone(&cached.main_galley),
@@ -1996,7 +2048,11 @@ fn lyrics_pill_chip(
     let press_sc = animate_spring(
         ui.ctx(),
         Id::unique(("lyrics_chip_sc", id_key)),
-        if resp.is_pointer_button_down_on() { 0.91 } else { 1.0 },
+        if resp.is_pointer_button_down_on() {
+            0.91
+        } else {
+            1.0
+        },
         SpringSpec::FAST_SPATIAL,
     );
     let r = Rect::from_center_size(slot.center(), slot.size() * press_sc);
@@ -2010,20 +2066,13 @@ fn lyrics_pill_chip(
         fg,
     );
     if show_dot {
-        ui.painter().circle_filled(
-            pos2(r.right() - 6.0, r.top() + 6.0),
-            3.0,
-            sc.accent,
-        );
+        ui.painter()
+            .circle_filled(pos2(r.right() - 6.0, r.top() + 6.0), 3.0, sc.accent);
     }
     resp
 }
 
-pub fn show_lyrics_settings_sheet(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
+pub fn show_lyrics_settings_sheet(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
     let title = state.t("歌词设置", "Lyrics Settings").to_string();
     let cur_offset = state.current_lyric_offset_ms();
     let dismissed = modal_bottom_sheet(
@@ -2105,8 +2154,7 @@ pub fn show_lyrics_settings_sheet(
                             pos2(grp_r.left() + i as f32 * (seg_w + gap), grp_r.top()),
                             vec2(seg_w, seg_h),
                         );
-                        let resp =
-                            ui.interact(sr, Id::unique(("lyr_off_seg", i)), Sense::click());
+                        let resp = ui.interact(sr, Id::unique(("lyr_off_seg", i)), Sense::click());
                         let is_zero_active = delta == 0 && cur_offset == 0;
                         let m = animate_spring(
                             ctx,
@@ -2126,8 +2174,10 @@ pub fn show_lyrics_settings_sheet(
                             SpringSpec::FAST_SPATIAL,
                         );
                         let draw_r = Rect::from_center_size(sr.center(), sr.size() * sc);
-                        let bg = lerp_color(theme.surface_container_high, theme.primary_container, m);
-                        let fg = lerp_color(theme.on_surface_variant, theme.on_primary_container, m);
+                        let bg =
+                            lerp_color(theme.surface_container_high, theme.primary_container, m);
+                        let fg =
+                            lerp_color(theme.on_surface_variant, theme.on_primary_container, m);
                         let rad = connected_segment_radius(i, 5, m, 19.0, 6.0);
                         ui.painter().rect_filled(draw_r, rad, bg);
                         if is_zero_active {
@@ -2263,34 +2313,36 @@ fn settings_switch_row(
     theme: &BusicTheme,
 ) -> bool {
     let mut changed = false;
-    ui.allocate_ui_with_layout(vec2(row_w, 32.0), Layout::left_to_right(Align::Center), |ui| {
-        let lbl_w = (row_w - 60.0).max(60.0);
-        let clipped = truncate_to_width(ui.painter(), label, font_bold(14.0), lbl_w);
-        let (lr, _) = ui.allocate_exact_size(vec2(lbl_w, 30.0), Sense::hover());
-        paint_bold_text(
-            ui.painter(),
-            pos2(lr.left(), lr.center().y),
-            Align2::LEFT_CENTER,
-            &clipped,
-            14.0,
-            theme.on_surface,
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if toggle_switch(ui, value, theme).changed() {
-                changed = true;
-            }
-        });
-    });
+    ui.allocate_ui_with_layout(
+        vec2(row_w, 32.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            let lbl_w = (row_w - 60.0).max(60.0);
+            let clipped = truncate_to_width(ui.painter(), label, font_bold(14.0), lbl_w);
+            let (lr, _) = ui.allocate_exact_size(vec2(lbl_w, 30.0), Sense::hover());
+            paint_bold_text(
+                ui.painter(),
+                pos2(lr.left(), lr.center().y),
+                Align2::LEFT_CENTER,
+                &clipped,
+                14.0,
+                theme.on_surface,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if toggle_switch(ui, value, theme).changed() {
+                    changed = true;
+                }
+            });
+        },
+    );
     changed
 }
 
-pub fn show_lyrics_search_sheet(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
+pub fn show_lyrics_search_sheet(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
     let title = state.t("搜索匹配歌词", "Search & Match Lyrics").to_string();
-    let hint = state.t("输入歌名或歌手…", "Song title or artist…").to_string();
+    let hint = state
+        .t("输入歌名或歌手…", "Song title or artist…")
+        .to_string();
     let search_lbl = state.t("搜索", "Search").to_string();
     let dismissed = modal_bottom_sheet(
         ctx,
@@ -2328,8 +2380,7 @@ pub fn show_lyrics_search_sheet(
 
             if state.lyrics_search_loading {
                 ui.label(
-                    RichText::new(state.t("搜索中…", "Searching…"))
-                        .color(theme.on_surface_variant),
+                    RichText::new(state.t("搜索中…", "Searching…")).color(theme.on_surface_variant),
                 );
             } else {
                 let results = state.lyrics_search_results.clone();
@@ -2337,10 +2388,8 @@ pub fn show_lyrics_search_sheet(
                 ScrollArea::vertical().max_height(330.0).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     for (idx, cand) in results.iter().enumerate() {
-                        let (rect, resp) = ui.allocate_exact_size(
-                            vec2(ui.available_width(), 60.0),
-                            Sense::click(),
-                        );
+                        let (rect, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
                         ui.painter().rect_filled(
                             rect,
                             segmented_item_radius(idx, len, 20, 6),
@@ -2390,10 +2439,16 @@ mod tests {
     #[test]
     fn smooth_lyric_clock_interpolates_without_stairstepping_and_snaps_on_seek() {
         let mut clock = LyricClockState::default();
-        assert_eq!(step_smooth_lyric_clock(&mut clock, "t1", 1000, true, 1.0), 1000);
+        assert_eq!(
+            step_smooth_lyric_clock(&mut clock, "t1", 1000, true, 1.0),
+            1000
+        );
         // Simulate 16ms frame while raw audio clock hasn't bumped yet
         let p1 = step_smooth_lyric_clock(&mut clock, "t1", 1000, true, 1.016);
-        assert!(p1 > 1008 && p1 <= 1016, "expected smooth interpolation, got {p1}");
+        assert!(
+            p1 > 1008 && p1 <= 1016,
+            "expected smooth interpolation, got {p1}"
+        );
         // Simulate seek jump > 140ms -> immediate snap
         let p_seek = step_smooth_lyric_clock(&mut clock, "t1", 25000, true, 1.032);
         assert_eq!(p_seek, 25000);
@@ -2420,7 +2475,11 @@ mod tests {
             step_lyric_scroll_spring(&mut sp, 320.0, t);
             max_y = max_y.max(sp.offset_y);
         }
-        assert!((sp.offset_y - 320.0).abs() < 1.0, "did not converge: {}", sp.offset_y);
+        assert!(
+            (sp.offset_y - 320.0).abs() < 1.0,
+            "did not converge: {}",
+            sp.offset_y
+        );
         assert!(max_y <= 322.0, "unexpected overshoot: {max_y}");
     }
 }

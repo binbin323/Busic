@@ -262,10 +262,7 @@ impl WorkerSender {
         Self::with_waker(inner, Arc::new(crate::platform::request_ui_repaint))
     }
 
-    pub fn with_waker(
-        inner: Sender<WorkerEvent>,
-        on_send: Arc<dyn Fn() + Send + Sync>,
-    ) -> Self {
+    pub fn with_waker(inner: Sender<WorkerEvent>, on_send: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self { inner, on_send }
     }
 
@@ -455,6 +452,7 @@ pub struct BusicState {
     pub stem_status: StemEngineStatus,
     pub sleep_timer: SleepTimerState,
     pub sleep_timer_end: Option<Instant>,
+    pub transition_notice_until: Option<Instant>,
 
     pub current_lyrics_track_id: Option<String>,
     pub current_lyrics: Option<ParsedLyrics>,
@@ -516,6 +514,7 @@ impl BusicState {
         );
         engine.set_event_waker(Arc::new(crate::platform::request_ui_repaint));
         engine.set_play_mode(persisted.play_mode);
+        engine.set_seamless_transition(persisted.settings.seamless_transition);
         engine.set_qq_session(qq_session.clone());
 
         let mut cached_tracks: HashMap<String, AudioTrack> = HashMap::new();
@@ -536,7 +535,9 @@ impl BusicState {
         if let Some(pb) = persisted_playback {
             for t in &pb.queue {
                 if t.source != TrackSource::Local {
-                    cached_tracks.entry(t.id.clone()).or_insert_with(|| t.clone());
+                    cached_tracks
+                        .entry(t.id.clone())
+                        .or_insert_with(|| t.clone());
                 }
             }
             if !pb.queue.is_empty() {
@@ -656,6 +657,7 @@ impl BusicState {
             stem_status: StemEngineStatus::Idle,
             sleep_timer: SleepTimerState::default(),
             sleep_timer_end: None,
+            transition_notice_until: None,
             current_lyrics_track_id: None,
             current_lyrics: None,
             lyrics_loading: false,
@@ -996,7 +998,11 @@ impl BusicState {
     pub fn report_shared_dest_artwork(&mut self, route: &Route, rect: Rect, radius: f32) -> bool {
         if let Some(tr) = self.route_transition.as_mut() {
             if &tr.fg_route == route
-                && tr.origin.as_ref().and_then(|o| o.artwork.as_ref()).is_some()
+                && tr
+                    .origin
+                    .as_ref()
+                    .and_then(|o| o.artwork.as_ref())
+                    .is_some()
             {
                 tr.dest_art_rect = Some((rect, radius));
                 return true;
@@ -1086,9 +1092,10 @@ impl BusicState {
             let bg_visit_id = self.current_route_visit_id();
             // If reversing an in-flight forward transition of the same pair, preserve continuity
             let (start_progress, prev_dest) = match self.route_transition.as_ref() {
-                Some(prev) if prev.is_forward && prev.fg_route == fg_route => {
-                    ((1.0 - prev.last_progress).clamp(0.0, 0.92), prev.dest_art_rect)
-                }
+                Some(prev) if prev.is_forward && prev.fg_route == fg_route => (
+                    (1.0 - prev.last_progress).clamp(0.0, 0.92),
+                    prev.dest_art_rect,
+                ),
                 _ => (0.0, None),
             };
             let duration_s = if origin.is_some() { 0.36 } else { 0.30 };
@@ -1305,7 +1312,11 @@ impl BusicState {
                     id,
                     title: first.album.clone(),
                     artist: first.artist.clone(),
-                    badge: if is_hi_res { "SQ".into() } else { "LOCAL".into() },
+                    badge: if is_hi_res {
+                        "SQ".into()
+                    } else {
+                        "LOCAL".into()
+                    },
                     source: TrackSource::Local,
                     is_hi_res,
                     album_art_uri: first.album_art_uri.clone(),
@@ -1585,6 +1596,12 @@ impl BusicState {
         self.mark_dirty();
     }
 
+    pub fn set_seamless_transition(&mut self, enabled: bool) {
+        self.settings.seamless_transition = enabled;
+        self.engine.set_seamless_transition(enabled);
+        self.mark_dirty();
+    }
+
     pub fn set_sleep_timer(&mut self, option: SleepTimerOption) {
         match option {
             SleepTimerOption::Off => {
@@ -1606,7 +1623,8 @@ impl BusicState {
                     remaining_seconds: mins * 60,
                     stop_after_current_track: false,
                 };
-                self.sleep_timer_end = Some(Instant::now() + Duration::from_secs((mins as u64) * 60));
+                self.sleep_timer_end =
+                    Some(Instant::now() + Duration::from_secs((mins as u64) * 60));
             }
         }
     }
@@ -1696,7 +1714,11 @@ impl BusicState {
 
         let pb = PersistedPlaybackState {
             queue: self.playback.queue.clone(),
-            current_index: self.playback.current_index.map(|i| i as isize).unwrap_or(-1),
+            current_index: self
+                .playback
+                .current_index
+                .map(|i| i as isize)
+                .unwrap_or(-1),
             current_track_id: self.playback.current_track.as_ref().map(|t| t.id.clone()),
             position_ms: self.playback.position_ms,
             play_mode: self.playback.play_mode,
@@ -1810,18 +1832,20 @@ impl BusicState {
         self.netease_playlist_errors.remove(&id);
         let name = meta.name.clone();
         let tx = self.tx.clone();
-        std::thread::spawn(move || match NeteaseClient::global().fetch_playlist_tracks(id, &name) {
-            Ok(tracks) => {
-                let _ = tx.send(WorkerEvent::NeteasePlaylistTracks {
-                    playlist_id: id,
-                    tracks,
-                });
-            }
-            Err(err) => {
-                let _ = tx.send(WorkerEvent::NeteasePlaylistError {
-                    playlist_id: id,
-                    error: err,
-                });
+        std::thread::spawn(move || {
+            match NeteaseClient::global().fetch_playlist_tracks(id, &name) {
+                Ok(tracks) => {
+                    let _ = tx.send(WorkerEvent::NeteasePlaylistTracks {
+                        playlist_id: id,
+                        tracks,
+                    });
+                }
+                Err(err) => {
+                    let _ = tx.send(WorkerEvent::NeteasePlaylistError {
+                        playlist_id: id,
+                        error: err,
+                    });
+                }
             }
         });
     }
@@ -1834,27 +1858,28 @@ impl BusicState {
         self.netease_album_errors.remove(&id);
         let name = meta.name.clone();
         let tx = self.tx.clone();
-        std::thread::spawn(move || match NeteaseClient::global().fetch_album_tracks(id, &name) {
-            Ok(tracks) => {
-                let _ = tx.send(WorkerEvent::NeteaseAlbumTracks {
-                    album_id: id,
-                    tracks,
-                });
-            }
-            Err(err) => {
-                let _ = tx.send(WorkerEvent::NeteaseAlbumError {
-                    album_id: id,
-                    error: err,
-                });
-            }
-        });
+        std::thread::spawn(
+            move || match NeteaseClient::global().fetch_album_tracks(id, &name) {
+                Ok(tracks) => {
+                    let _ = tx.send(WorkerEvent::NeteaseAlbumTracks {
+                        album_id: id,
+                        tracks,
+                    });
+                }
+                Err(err) => {
+                    let _ = tx.send(WorkerEvent::NeteaseAlbumError {
+                        album_id: id,
+                        error: err,
+                    });
+                }
+            },
+        );
     }
 
     pub fn start_netease_qr_login(&mut self) {
         self.netease_login_ui.qr_loading = true;
         self.netease_login_ui.error = None;
-        self.netease_login_ui.qr_status =
-            self.t("正在生成二维码…", "Generating QR…").to_string();
+        self.netease_login_ui.qr_status = self.t("正在生成二维码…", "Generating QR…").to_string();
         let tx = self.tx.clone();
         std::thread::spawn(move || match NeteaseClient::global().create_qr_key() {
             Ok(qr) => match generate_qr_image(&qr.qr_url) {
@@ -1899,7 +1924,10 @@ impl BusicState {
         self.netease_liked_ids.clear();
         self.netease_daily_tracks.clear();
         self.mark_dirty();
-        self.show_toast(self.t("已退出网易云账号", "Signed out of NetEase").to_string());
+        self.show_toast(
+            self.t("已退出网易云账号", "Signed out of NetEase")
+                .to_string(),
+        );
     }
 
     pub fn close_netease_login_dialog(&mut self) {
@@ -1915,8 +1943,9 @@ impl BusicState {
         self.qq_login_ui.qr_loading = true;
         self.qq_login_ui.qr_code = None;
         self.qq_login_ui.error = None;
-        self.qq_login_ui.qr_status =
-            self.t("正在获取登录二维码…", "Loading QR code…").to_string();
+        self.qq_login_ui.qr_status = self
+            .t("正在获取登录二维码…", "Loading QR code…")
+            .to_string();
         let tx = self.tx.clone();
         std::thread::spawn(move || match qqmusic::create_qr(method) {
             Ok(qr) => match normalize_remote_qr_image(&qr.image_bytes) {
@@ -1956,7 +1985,10 @@ impl BusicState {
         self.qq_playlist_cache.clear();
         self.qq_playlist_loading.clear();
         self.qq_playlist_errors.clear();
-        self.show_toast(self.t("已退出 QQ 音乐账号", "Signed out of QQ Music").to_string());
+        self.show_toast(
+            self.t("已退出 QQ 音乐账号", "Signed out of QQ Music")
+                .to_string(),
+        );
     }
 
     pub fn refresh_qq_playlists(&mut self) {
@@ -2280,10 +2312,17 @@ impl BusicState {
                         self.engine.pause();
                         self.set_sleep_timer(SleepTimerOption::Off);
                         self.show_toast(
-                            self.t("定时关闭：播完当前歌曲已暂停", "Sleep timer: paused after track")
-                                .to_string(),
+                            self.t(
+                                "定时关闭：播完当前歌曲已暂停",
+                                "Sleep timer: paused after track",
+                            )
+                            .to_string(),
                         );
                     }
+                }
+                EngineEvent::TransitionStarted => {
+                    self.transition_notice_until = Some(Instant::now() + Duration::from_secs(8));
+                    ctx.request_repaint();
                 }
                 EngineEvent::PlaybackStateChanged { .. } => {}
                 EngineEvent::Error(msg) => {
@@ -2479,10 +2518,15 @@ impl BusicState {
                 self.netease_login_ui.qr_key = Some(key);
                 self.netease_login_ui.qr_url = Some(url);
                 self.netease_login_ui.qr_png = Some(png);
-                self.netease_login_ui.qr_texture =
-                    Some(ArtworkCache::load_rgba_texture(ctx, "ncm_qr", width, height, &rgba));
-                self.netease_login_ui.qr_status =
-                    self.t("请使用网易云音乐 App 扫码登录", "Scan with NetEase Cloud Music").to_string();
+                self.netease_login_ui.qr_texture = Some(ArtworkCache::load_rgba_texture(
+                    ctx, "ncm_qr", width, height, &rgba,
+                ));
+                self.netease_login_ui.qr_status = self
+                    .t(
+                        "请使用网易云音乐 App 扫码登录",
+                        "Scan with NetEase Cloud Music",
+                    )
+                    .to_string();
                 self.netease_login_ui.last_poll = Instant::now();
             }
             WorkerEvent::NeteaseQrPoll(st) => match st {
@@ -2491,19 +2535,24 @@ impl BusicState {
                         self.t("等待扫码…", "Waiting for scan…").to_string();
                 }
                 NeteaseQrState::Scanned => {
-                    self.netease_login_ui.qr_status =
-                        self.t("已扫码，请在手机上确认登录", "Scanned, confirm on phone").to_string();
+                    self.netease_login_ui.qr_status = self
+                        .t("已扫码，请在手机上确认登录", "Scanned, confirm on phone")
+                        .to_string();
                 }
                 NeteaseQrState::Expired => {
-                    self.netease_login_ui.qr_status =
-                        self.t("二维码已过期，点击刷新", "QR expired, tap Refresh").to_string();
+                    self.netease_login_ui.qr_status = self
+                        .t("二维码已过期，点击刷新", "QR expired, tap Refresh")
+                        .to_string();
                     self.netease_login_ui.qr_key = None;
                 }
                 NeteaseQrState::Confirmed => {
                     self.close_netease_login_dialog();
                     self.mark_dirty();
                     self.refresh_netease_account();
-                    self.show_toast(self.t("网易云音乐登录成功", "Signed in to NetEase").to_string());
+                    self.show_toast(
+                        self.t("网易云音乐登录成功", "Signed in to NetEase")
+                            .to_string(),
+                    );
                 }
             },
             WorkerEvent::NeteaseCookieLoginResult(res) => {
@@ -2515,7 +2564,8 @@ impl BusicState {
                         self.mark_dirty();
                         self.refresh_netease_account();
                         self.show_toast(
-                            self.t("Cookie 登录成功", "Cookie login succeeded").to_string(),
+                            self.t("Cookie 登录成功", "Cookie login succeeded")
+                                .to_string(),
                         );
                     }
                     Err(err) => {
@@ -2539,12 +2589,13 @@ impl BusicState {
                 self.qq_login_ui.qr_loading = false;
                 self.qq_login_ui.qr_code = Some(qr);
                 self.qq_login_ui.qr_png = Some(png);
-                self.qq_login_ui.qr_texture =
-                    Some(ArtworkCache::load_rgba_texture(ctx, "qq_qr", width, height, &rgba));
+                self.qq_login_ui.qr_texture = Some(ArtworkCache::load_rgba_texture(
+                    ctx, "qq_qr", width, height, &rgba,
+                ));
                 self.qq_login_ui.qr_status = match self.qq_login_ui.method {
-                    QqMusicLoginMethod::Qq => {
-                        self.t("请使用手机 QQ 扫码登录", "Scan with Mobile QQ").to_string()
-                    }
+                    QqMusicLoginMethod::Qq => self
+                        .t("请使用手机 QQ 扫码登录", "Scan with Mobile QQ")
+                        .to_string(),
                     QqMusicLoginMethod::Wechat => {
                         self.t("请使用微信扫码登录", "Scan with WeChat").to_string()
                     }
@@ -2558,17 +2609,20 @@ impl BusicState {
                 match check {
                     QqMusicQrCheck::Waiting => {}
                     QqMusicQrCheck::Scanned => {
-                        self.qq_login_ui.qr_status =
-                            self.t("已扫码，请在客户端确认登录", "Scanned, please confirm").to_string();
+                        self.qq_login_ui.qr_status = self
+                            .t("已扫码，请在客户端确认登录", "Scanned, please confirm")
+                            .to_string();
                     }
                     QqMusicQrCheck::Expired => {
-                        self.qq_login_ui.qr_status =
-                            self.t("二维码已过期，请刷新", "QR expired, please refresh").to_string();
+                        self.qq_login_ui.qr_status = self
+                            .t("二维码已过期，请刷新", "QR expired, please refresh")
+                            .to_string();
                         self.qq_login_ui.qr_code = None;
                     }
                     QqMusicQrCheck::Canceled => {
-                        self.qq_login_ui.qr_status =
-                            self.t("已取消登录，可刷新重试", "Login canceled").to_string();
+                        self.qq_login_ui.qr_status = self
+                            .t("已取消登录，可刷新重试", "Login canceled")
+                            .to_string();
                         self.qq_login_ui.qr_code = None;
                     }
                     QqMusicQrCheck::Confirmed(session) => {
@@ -2578,7 +2632,8 @@ impl BusicState {
                         self.close_qq_account_dialog();
                         self.refresh_qq_playlists();
                         self.show_toast(
-                            self.t("QQ 音乐登录成功", "Signed in to QQ Music").to_string(),
+                            self.t("QQ 音乐登录成功", "Signed in to QQ Music")
+                                .to_string(),
                         );
                     }
                 }
@@ -2685,19 +2740,20 @@ impl BusicState {
         if key != self.last_synced_key || self.last_media_sync.elapsed() >= Duration::from_secs(5) {
             self.last_synced_key = key;
             self.last_media_sync = Instant::now();
-            self.platform.sync_media_notification(&MediaNotificationState {
-                title: track.title,
-                artist: track.artist,
-                album: track.album,
-                artwork_path,
-                artwork_uri,
-                track_uri: track.uri,
-                is_playing: self.playback.is_playing,
-                position_ms: self.playback.position_ms,
-                duration_ms: self.playback.duration_ms,
-                pause_on_noisy: self.settings.pause_on_noisy,
-                handle_audio_focus: self.settings.handle_audio_focus,
-            });
+            self.platform
+                .sync_media_notification(&MediaNotificationState {
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                    artwork_path,
+                    artwork_uri,
+                    track_uri: track.uri,
+                    is_playing: self.playback.is_playing,
+                    position_ms: self.playback.position_ms,
+                    duration_ms: self.playback.duration_ms,
+                    pause_on_noisy: self.settings.pause_on_noisy,
+                    handle_audio_focus: self.settings.handle_audio_focus,
+                });
         }
     }
 }

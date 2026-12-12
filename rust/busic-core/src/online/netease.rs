@@ -205,7 +205,12 @@ impl NeteaseClient {
     // ===== Login Protocol =====
 
     pub fn create_qr_key(&self) -> Result<NeteaseQrKeyResult, String> {
-        let res = self.send_request("/api/login/qrcode/unikey", &json!({"type": 3}), CryptoMode::Eapi, &[])?;
+        let res = self.send_request(
+            "/api/login/qrcode/unikey",
+            &json!({"type": 3}),
+            CryptoMode::Eapi,
+            &[],
+        )?;
         let unikey = res
             .body
             .get("unikey")
@@ -280,9 +285,11 @@ impl NeteaseClient {
             let mut s = self.state.lock().unwrap();
             s.cookies = parsed.clone();
             s.cookies.insert("os".to_string(), PC_OS.to_string());
-            s.cookies.insert("appver".to_string(), PC_APPVER.to_string());
+            s.cookies
+                .insert("appver".to_string(), PC_APPVER.to_string());
             s.cookies.insert("osver".to_string(), PC_OSVER.to_string());
-            s.cookies.insert("channel".to_string(), PC_CHANNEL.to_string());
+            s.cookies
+                .insert("channel".to_string(), PC_CHANNEL.to_string());
             let dev = parsed
                 .get("deviceId")
                 .filter(|v| !v.trim().is_empty())
@@ -304,16 +311,31 @@ impl NeteaseClient {
     }
 
     pub fn fetch_login_status(&self) -> Result<Option<NeteaseAccount>, String> {
-        let res = self.send_request("/api/w/nuser/account/get", &json!({}), CryptoMode::Weapi, &[])?;
+        let res = self.send_request(
+            "/api/w/nuser/account/get",
+            &json!({}),
+            CryptoMode::Weapi,
+            &[],
+        )?;
         if res.body.get("code").and_then(Value::as_i64).unwrap_or(200) != 200 {
             return Ok(None);
         }
-        let root = res.body.get("data").filter(|v| v.is_object()).unwrap_or(&res.body);
+        let root = res
+            .body
+            .get("data")
+            .filter(|v| v.is_object())
+            .unwrap_or(&res.body);
         let Some(account_obj) = root.get("account").and_then(Value::as_object) else {
             return Ok(None);
         };
-        if account_obj.get("anonimousUser").and_then(Value::as_bool).unwrap_or(false)
-            || account_obj.get("anonimous").and_then(Value::as_bool).unwrap_or(false)
+        if account_obj
+            .get("anonimousUser")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || account_obj
+                .get("anonimous")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
         {
             return Ok(None);
         }
@@ -339,8 +361,15 @@ impl NeteaseClient {
     }
 
     pub fn refresh_login(&self) -> bool {
-        if let Ok(res) = self.send_request("/api/login/token/refresh", &json!({}), CryptoMode::Eapi, &[]) {
-            if res.body.get("code").and_then(Value::as_i64) == Some(200) && !res.set_cookies.is_empty() {
+        if let Ok(res) = self.send_request(
+            "/api/login/token/refresh",
+            &json!({}),
+            CryptoMode::Eapi,
+            &[],
+        ) {
+            if res.body.get("code").and_then(Value::as_i64) == Some(200)
+                && !res.set_cookies.is_empty()
+            {
                 self.merge_set_cookies(&res.set_cookies, &[]);
                 return true;
             }
@@ -366,8 +395,12 @@ impl NeteaseClient {
     pub fn ensure_anonymous_session(&self) {
         {
             let s = self.state.lock().unwrap();
-            if s.cookies.get("MUSIC_U").is_some_and(|v| !v.trim().is_empty())
-                || s.cookies.get("MUSIC_A").is_some_and(|v| !v.trim().is_empty())
+            if s.cookies
+                .get("MUSIC_U")
+                .is_some_and(|v| !v.trim().is_empty())
+                || s.cookies
+                    .get("MUSIC_A")
+                    .is_some_and(|v| !v.trim().is_empty())
             {
                 return;
             }
@@ -375,8 +408,12 @@ impl NeteaseClient {
         let _guard = self.anon_lock.lock().unwrap();
         let dev = {
             let mut s = self.state.lock().unwrap();
-            if s.cookies.get("MUSIC_U").is_some_and(|v| !v.trim().is_empty())
-                || s.cookies.get("MUSIC_A").is_some_and(|v| !v.trim().is_empty())
+            if s.cookies
+                .get("MUSIC_U")
+                .is_some_and(|v| !v.trim().is_empty())
+                || s.cookies
+                    .get("MUSIC_A")
+                    .is_some_and(|v| !v.trim().is_empty())
             {
                 return;
             }
@@ -448,7 +485,11 @@ impl NeteaseClient {
         Ok(out)
     }
 
-    pub fn fetch_playlist_tracks(&self, playlist_id: i64, name_hint: &str) -> Result<Vec<AudioTrack>, String> {
+    pub fn fetch_playlist_tracks(
+        &self,
+        playlist_id: i64,
+        name_hint: &str,
+    ) -> Result<Vec<AudioTrack>, String> {
         self.ensure_anonymous_session();
         let res = self.send_request(
             "/api/v6/playlist/detail",
@@ -471,7 +512,11 @@ impl NeteaseClient {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(fallback_name);
         let source_id = format!("ncm_pl_{playlist_id}");
-        let initial = parse_songs_array(pl.get("tracks").and_then(Value::as_array), folder_name, &source_id);
+        let initial = parse_songs_array(
+            pl.get("tracks").and_then(Value::as_array),
+            folder_name,
+            &source_id,
+        );
 
         let have_ids: HashSet<i64> = initial.iter().filter_map(|t| t.netease_song_id).collect();
         let mut missing_ids = Vec::new();
@@ -553,13 +598,23 @@ impl NeteaseClient {
     }
 
     pub fn fetch_like_list(&self, uid: i64) -> Result<HashSet<i64>, String> {
-        let res = self.send_request("/api/song/like/get", &json!({"uid": uid}), CryptoMode::Eapi, &[])?;
+        let res = self.send_request(
+            "/api/song/like/get",
+            &json!({"uid": uid}),
+            CryptoMode::Eapi,
+            &[],
+        )?;
         ensure_ok(&res.body)?;
         let ids = res
             .body
             .get("ids")
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(Value::as_i64).filter(|&id| id > 0).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_i64)
+                    .filter(|&id| id > 0)
+                    .collect()
+            })
             .unwrap_or_default();
         Ok(ids)
     }
@@ -580,7 +635,12 @@ impl NeteaseClient {
             .unwrap_or(false)
     }
 
-    pub fn search_songs(&self, keywords: &str, limit: usize, offset: usize) -> Result<Vec<AudioTrack>, String> {
+    pub fn search_songs(
+        &self,
+        keywords: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<AudioTrack>, String> {
         let q = keywords.trim();
         if q.is_empty() {
             return Ok(Vec::new());
@@ -614,7 +674,8 @@ impl NeteaseClient {
             "tv": 0, "lv": 0, "rv": 0, "kv": 0,
             "yv": 0, "ytv": 0, "yrv": 0
         });
-        if let Ok(res) = self.send_request("/api/song/lyric/new", &new_data, CryptoMode::Eapi, &[]) {
+        if let Ok(res) = self.send_request("/api/song/lyric/new", &new_data, CryptoMode::Eapi, &[])
+        {
             if ensure_ok(&res.body).is_ok() {
                 let parsed = parse_lyric_response(song_id, &res.body);
                 if parsed.has_any_lyric() || parsed.is_pure_music {
@@ -632,7 +693,10 @@ impl NeteaseClient {
         Ok(parse_lyric_response(song_id, &res.body))
     }
 
-    pub fn fetch_recommend_playlists(&self, limit: usize) -> Result<Vec<NeteasePlaylistMeta>, String> {
+    pub fn fetch_recommend_playlists(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<NeteasePlaylistMeta>, String> {
         if self.has_user_session() {
             if let Ok(res) = self.send_request(
                 "/api/v1/discovery/recommend/resource",
@@ -641,7 +705,10 @@ impl NeteaseClient {
                 &[],
             ) {
                 if res.body.get("code").and_then(Value::as_i64) == Some(200) {
-                    let list = parse_recommend_playlists(res.body.get("recommend").and_then(Value::as_array), limit);
+                    let list = parse_recommend_playlists(
+                        res.body.get("recommend").and_then(Value::as_array),
+                        limit,
+                    );
                     if !list.is_empty() {
                         return Ok(list);
                     }
@@ -674,7 +741,9 @@ impl NeteaseClient {
                 &[],
             ) {
                 if res.body.get("code").and_then(Value::as_i64) == Some(200) {
-                    for al in parse_albums_array(res.body.get("data").and_then(Value::as_array), "Saved") {
+                    for al in
+                        parse_albums_array(res.body.get("data").and_then(Value::as_array), "Saved")
+                    {
                         if collected.len() < limit && seen.insert(al.id) {
                             collected.push(al);
                         }
@@ -692,7 +761,9 @@ impl NeteaseClient {
                 &[],
             ) {
                 if res.body.get("code").and_then(Value::as_i64) == Some(200) {
-                    for al in parse_albums_array(res.body.get("albums").and_then(Value::as_array), "New") {
+                    for al in
+                        parse_albums_array(res.body.get("albums").and_then(Value::as_array), "New")
+                    {
                         if collected.len() < limit && seen.insert(al.id) {
                             collected.push(al);
                         }
@@ -703,7 +774,11 @@ impl NeteaseClient {
         Ok(collected)
     }
 
-    pub fn fetch_album_tracks(&self, album_id: i64, title_hint: &str) -> Result<Vec<AudioTrack>, String> {
+    pub fn fetch_album_tracks(
+        &self,
+        album_id: i64,
+        title_hint: &str,
+    ) -> Result<Vec<AudioTrack>, String> {
         self.ensure_anonymous_session();
         let res = self.send_request(
             &format!("/api/v1/album/{album_id}"),
@@ -724,7 +799,9 @@ impl NeteaseClient {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(fallback_name);
         let fallback_cover = with_pic_size(
-            album_obj.and_then(|a| a.get("picUrl")).and_then(Value::as_str),
+            album_obj
+                .and_then(|a| a.get("picUrl"))
+                .and_then(Value::as_str),
             400,
         );
         let mut tracks = parse_songs_array(
@@ -751,11 +828,22 @@ impl NeteaseClient {
             .retain(|k, _| !k.starts_with(&prefix));
     }
 
-    pub fn resolve_song_url(&self, song_id: i64, quality: Option<NeteaseQuality>) -> NeteaseSongUrlResult {
+    pub fn resolve_song_url(
+        &self,
+        song_id: i64,
+        quality: Option<NeteaseQuality>,
+    ) -> NeteaseSongUrlResult {
         let q = quality.unwrap_or_else(|| self.preferred_quality());
         let cache_key = format!("{song_id}_{}", q.api_level());
         let now = now_epoch_ms();
-        if let Some(cached) = self.state.lock().unwrap().stream_url_cache.get(&cache_key).cloned() {
+        if let Some(cached) = self
+            .state
+            .lock()
+            .unwrap()
+            .stream_url_cache
+            .get(&cache_key)
+            .cloned()
+        {
             if cached.url.is_some() && cached.expires_at_ms - 60_000 > now {
                 return cached;
             }
@@ -770,13 +858,23 @@ impl NeteaseClient {
         });
 
         let item = self
-            .send_request("/api/song/enhance/player/url/v1", &data, CryptoMode::Xeapi, &[])
+            .send_request(
+                "/api/song/enhance/player/url/v1",
+                &data,
+                CryptoMode::Xeapi,
+                &[],
+            )
             .ok()
             .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
             .or_else(|| {
-                self.send_request("/api/song/enhance/player/url/v1", &data, CryptoMode::Eapi, &[])
-                    .ok()
-                    .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
+                self.send_request(
+                    "/api/song/enhance/player/url/v1",
+                    &data,
+                    CryptoMode::Eapi,
+                    &[],
+                )
+                .ok()
+                .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
             });
 
         let result = parse_song_url_item(item.as_ref(), requested_at);
@@ -796,13 +894,23 @@ impl NeteaseClient {
                 "encodeType": "mp3"
             });
             let fb_item = self
-                .send_request("/api/song/enhance/player/url/v1", &fb_data, CryptoMode::Xeapi, &[])
+                .send_request(
+                    "/api/song/enhance/player/url/v1",
+                    &fb_data,
+                    CryptoMode::Xeapi,
+                    &[],
+                )
                 .ok()
                 .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
                 .or_else(|| {
-                    self.send_request("/api/song/enhance/player/url/v1", &fb_data, CryptoMode::Eapi, &[])
-                        .ok()
-                        .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
+                    self.send_request(
+                        "/api/song/enhance/player/url/v1",
+                        &fb_data,
+                        CryptoMode::Eapi,
+                        &[],
+                    )
+                    .ok()
+                    .and_then(|r| r.body.get("data")?.as_array()?.first().cloned())
                 });
             let fb_result = parse_song_url_item(fb_item.as_ref(), now_epoch_ms());
             if fb_result.url.is_some() {
@@ -857,7 +965,12 @@ impl NeteaseClient {
                     );
                     eapi_header.insert(
                         "deviceId".to_string(),
-                        json!(cookies.get("deviceId").map(String::as_str).unwrap_or(&dev_id)),
+                        json!(
+                            cookies
+                                .get("deviceId")
+                                .map(String::as_str)
+                                .unwrap_or(&dev_id)
+                        ),
                     );
                     eapi_header.insert(
                         "os".to_string(),
@@ -865,19 +978,37 @@ impl NeteaseClient {
                     );
                     eapi_header.insert(
                         "appver".to_string(),
-                        json!(cookies.get("appver").map(String::as_str).unwrap_or(PC_APPVER)),
+                        json!(
+                            cookies
+                                .get("appver")
+                                .map(String::as_str)
+                                .unwrap_or(PC_APPVER)
+                        ),
                     );
                     eapi_header.insert(
                         "versioncode".to_string(),
-                        json!(cookies.get("versioncode").map(String::as_str).unwrap_or("140")),
+                        json!(
+                            cookies
+                                .get("versioncode")
+                                .map(String::as_str)
+                                .unwrap_or("140")
+                        ),
                     );
                     eapi_header.insert("mobilename".to_string(), json!(""));
-                    eapi_header.insert("buildver".to_string(), json!((now_epoch_ms() / 1000).to_string()));
+                    eapi_header.insert(
+                        "buildver".to_string(),
+                        json!((now_epoch_ms() / 1000).to_string()),
+                    );
                     eapi_header.insert("resolution".to_string(), json!("1920x1080"));
                     eapi_header.insert("__csrf".to_string(), json!(csrf));
                     eapi_header.insert(
                         "channel".to_string(),
-                        json!(cookies.get("channel").map(String::as_str).unwrap_or(PC_CHANNEL)),
+                        json!(
+                            cookies
+                                .get("channel")
+                                .map(String::as_str)
+                                .unwrap_or(PC_CHANNEL)
+                        ),
                     );
                     eapi_header.insert("requestId".to_string(), json!(generate_request_id()));
                     for key in ["MUSIC_U", "MUSIC_A", "NMTID"] {
@@ -885,7 +1016,10 @@ impl NeteaseClient {
                             eapi_header.insert(key.to_string(), json!(v));
                         }
                     }
-                    headers.push(("Cookie".to_string(), serialize_json_as_cookies(&eapi_header)));
+                    headers.push((
+                        "Cookie".to_string(),
+                        serialize_json_as_cookies(&eapi_header),
+                    ));
                     headers.push(("User-Agent".to_string(), UA_API_PC.to_string()));
                     let mut payload = data.as_object().cloned().unwrap_or_default();
                     payload.insert("e_r".to_string(), json!(false));
@@ -901,7 +1035,10 @@ impl NeteaseClient {
                     let (dev_id, sess_id, sess_key) = {
                         let s = self.state.lock().unwrap();
                         (
-                            cookies.get("deviceId").cloned().unwrap_or_else(|| s.device_id.clone()),
+                            cookies
+                                .get("deviceId")
+                                .cloned()
+                                .unwrap_or_else(|| s.device_id.clone()),
                             s.xeapi_session_id.clone(),
                             s.xeapi_session_key.clone(),
                         )
@@ -953,7 +1090,8 @@ impl NeteaseClient {
                             session_key: sess_key,
                             os: xeapi_os.to_string(),
                             method: "POST".to_string(),
-                            content_type: "application/x-www-form-urlencoded;charset=utf-8".to_string(),
+                            content_type: "application/x-www-form-urlencoded;charset=utf-8"
+                                .to_string(),
                         },
                     )?;
                     form_fields = vec![
@@ -961,7 +1099,8 @@ impl NeteaseClient {
                         ("S".to_string(), encrypted.s),
                         ("R".to_string(), encrypted.r),
                     ];
-                    target_url = format!("{XEAPI_DOMAIN}/xeapi/{}", uri.trim_start_matches("/api/"));
+                    target_url =
+                        format!("{XEAPI_DOMAIN}/xeapi/{}", uri.trim_start_matches("/api/"));
                     need_decrypt = true;
                 }
             }
@@ -995,8 +1134,14 @@ impl NeteaseClient {
                         }
                     }
                     if matches!(crypto, CryptoMode::Xeapi) {
-                        let ssid = resp.headers().get("x-encr-ssid").and_then(|v| v.to_str().ok());
-                        let sskey = resp.headers().get("x-encr-sskey").and_then(|v| v.to_str().ok());
+                        let ssid = resp
+                            .headers()
+                            .get("x-encr-ssid")
+                            .and_then(|v| v.to_str().ok());
+                        let sskey = resp
+                            .headers()
+                            .get("x-encr-sskey")
+                            .and_then(|v| v.to_str().ok());
                         if let (Some(id), Some(key)) = (ssid, sskey) {
                             if !id.is_empty() && !key.is_empty() {
                                 let mut s = self.state.lock().unwrap();
@@ -1011,10 +1156,12 @@ impl NeteaseClient {
                         json!({"code": http_status})
                     } else if need_decrypt {
                         netease_crypto::xeapi_res_decrypt(&raw_bytes).unwrap_or_else(|_| {
-                            serde_json::from_slice(&raw_bytes).unwrap_or_else(|_| json!({"code": http_status}))
+                            serde_json::from_slice(&raw_bytes)
+                                .unwrap_or_else(|_| json!({"code": http_status}))
                         })
                     } else {
-                        serde_json::from_slice(&raw_bytes).unwrap_or_else(|_| json!({"code": http_status}))
+                        serde_json::from_slice(&raw_bytes)
+                            .unwrap_or_else(|_| json!({"code": http_status}))
                     };
                     return Ok(RawResponse { body, set_cookies });
                 }
@@ -1050,7 +1197,10 @@ impl NeteaseClient {
             ("nonce".to_string(), nonce.clone()),
             ("os".to_string(), "android".to_string()),
             ("requestType".to_string(), "active".to_string()),
-            ("signature".to_string(), netease_crypto::xeapi_sign(&timestamp, &nonce)),
+            (
+                "signature".to_string(),
+                netease_crypto::xeapi_sign(&timestamp, &nonce),
+            ),
             ("t1".to_string(), String::new()),
             ("t2".to_string(), String::new()),
             ("timestamp".to_string(), timestamp),
@@ -1064,7 +1214,10 @@ impl NeteaseClient {
             .header("Cookie", &format!("deviceId={}", percent_encode(&dev_id)))
             .send(body.as_bytes())
             .map_err(|e| format!("Fetch xeapi public key failed: {e}"))?;
-        let text = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
+        let text = resp
+            .into_body()
+            .read_to_string()
+            .map_err(|e| e.to_string())?;
         let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let encrypted_data = json
             .get("data")
@@ -1096,18 +1249,28 @@ impl NeteaseClient {
             .get("_ntes_nuid")
             .cloned()
             .unwrap_or_else(|| random_hex(16, false));
-        out.entry("__remember_me".to_string()).or_insert_with(|| "true".to_string());
-        out.entry("ntes_kaola_ad".to_string()).or_insert_with(|| "1".to_string());
-        out.entry("_ntes_nuid".to_string()).or_insert_with(|| nuid.clone());
+        out.entry("__remember_me".to_string())
+            .or_insert_with(|| "true".to_string());
+        out.entry("ntes_kaola_ad".to_string())
+            .or_insert_with(|| "1".to_string());
+        out.entry("_ntes_nuid".to_string())
+            .or_insert_with(|| nuid.clone());
         out.entry("_ntes_nnid".to_string())
             .or_insert_with(|| format!("{nuid},{}", now_epoch_ms()));
-        out.entry("WNMCID".to_string()).or_insert_with(|| s.wnmcid.clone());
-        out.entry("WEVNSM".to_string()).or_insert_with(|| "1.0.0".to_string());
-        out.entry("os".to_string()).or_insert_with(|| PC_OS.to_string());
-        out.entry("appver".to_string()).or_insert_with(|| PC_APPVER.to_string());
-        out.entry("osver".to_string()).or_insert_with(|| PC_OSVER.to_string());
-        out.entry("channel".to_string()).or_insert_with(|| PC_CHANNEL.to_string());
-        out.entry("deviceId".to_string()).or_insert_with(|| s.device_id.clone());
+        out.entry("WNMCID".to_string())
+            .or_insert_with(|| s.wnmcid.clone());
+        out.entry("WEVNSM".to_string())
+            .or_insert_with(|| "1.0.0".to_string());
+        out.entry("os".to_string())
+            .or_insert_with(|| PC_OS.to_string());
+        out.entry("appver".to_string())
+            .or_insert_with(|| PC_APPVER.to_string());
+        out.entry("osver".to_string())
+            .or_insert_with(|| PC_OSVER.to_string());
+        out.entry("channel".to_string())
+            .or_insert_with(|| PC_CHANNEL.to_string());
+        out.entry("deviceId".to_string())
+            .or_insert_with(|| s.device_id.clone());
 
         if out.get("NMTID").is_none_or(|v| v.trim().is_empty()) {
             if !s.cached_nmtid.is_empty() {
@@ -1209,8 +1372,14 @@ fn parse_lyric_response(song_id: i64, body: &Value) -> NeteaseLyricRawResult {
             .unwrap_or("")
             .to_string()
     };
-    let pure_music = body.get("pureMusic").and_then(Value::as_bool).unwrap_or(false)
-        || body.get("nolyric").and_then(Value::as_bool).unwrap_or(false);
+    let pure_music = body
+        .get("pureMusic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || body
+            .get("nolyric")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
     NeteaseLyricRawResult {
         song_id,
         lrc: field("lrc"),
@@ -1243,7 +1412,11 @@ fn parse_recommend_playlists(arr: Option<&Vec<Value>>, limit: usize) -> Vec<Nete
             .and_then(|c| c.get("nickname"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        let copywriter = item.get("copywriter").and_then(Value::as_str).unwrap_or("").trim();
+        let copywriter = item
+            .get("copywriter")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let name = item
             .get("name")
             .and_then(Value::as_str)
@@ -1255,7 +1428,11 @@ fn parse_recommend_playlists(arr: Option<&Vec<Value>>, limit: usize) -> Vec<Nete
             name,
             cover_url: with_pic_size(cover, 360),
             track_count: item.get("trackCount").and_then(Value::as_i64).unwrap_or(0) as i32,
-            creator_name: if creator.is_empty() { copywriter.to_string() } else { creator.to_string() },
+            creator_name: if creator.is_empty() {
+                copywriter.to_string()
+            } else {
+                creator.to_string()
+            },
             is_liked_playlist: false,
             is_created_by_user: false,
         });
@@ -1319,13 +1496,29 @@ fn parse_song_url_item(item: Option<&Value>, requested_at: i64) -> NeteaseSongUr
             ..Default::default()
         };
     };
-    if let Some(raw_url) = item.get("url").and_then(Value::as_str).filter(|u| u.starts_with("http")) {
-        let expi_sec = item.get("expi").and_then(Value::as_i64).unwrap_or(1200).max(180);
+    if let Some(raw_url) = item
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|u| u.starts_with("http"))
+    {
+        let expi_sec = item
+            .get("expi")
+            .and_then(Value::as_i64)
+            .unwrap_or(1200)
+            .max(180);
         return NeteaseSongUrlResult {
             url: Some(raw_url.to_string()),
             bitrate: item.get("br").and_then(Value::as_i64).unwrap_or(0) as i32,
-            audio_type: item.get("type").and_then(Value::as_str).unwrap_or("").to_string(),
-            level: item.get("level").and_then(Value::as_str).unwrap_or("").to_string(),
+            audio_type: item
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            level: item
+                .get("level")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             is_trial: item.get("freeTrialInfo").is_some_and(|v| !v.is_null()),
             expires_at_ms: requested_at + expi_sec * 1000,
             error_message: None,
@@ -1343,7 +1536,11 @@ fn parse_song_url_item(item: Option<&Value>, requested_at: i64) -> NeteaseSongUr
     }
 }
 
-fn parse_songs_array(arr: Option<&Vec<Value>>, folder_name: &str, source_id: &str) -> Vec<AudioTrack> {
+fn parse_songs_array(
+    arr: Option<&Vec<Value>>,
+    folder_name: &str,
+    source_id: &str,
+) -> Vec<AudioTrack> {
     let Some(arr) = arr else { return Vec::new() };
     let now_sec = now_epoch_ms() / 1000;
     let mut out = Vec::with_capacity(arr.len());
@@ -1359,7 +1556,10 @@ fn parse_songs_array(arr: Option<&Vec<Value>>, folder_name: &str, source_id: &st
             .filter(|s| !s.is_empty())
             .unwrap_or("Unknown Track")
             .to_string();
-        let artists_arr = song.get("ar").or_else(|| song.get("artists")).and_then(Value::as_array);
+        let artists_arr = song
+            .get("ar")
+            .or_else(|| song.get("artists"))
+            .and_then(Value::as_array);
         let artist_names: Vec<&str> = artists_arr
             .map(|a| {
                 a.iter()
@@ -1382,7 +1582,9 @@ fn parse_songs_array(arr: Option<&Vec<Value>>, folder_name: &str, source_id: &st
             .unwrap_or("Unknown Album")
             .to_string();
         let cover_url = with_pic_size(
-            album_obj.and_then(|a| a.get("picUrl")).and_then(Value::as_str),
+            album_obj
+                .and_then(|a| a.get("picUrl"))
+                .and_then(Value::as_str),
             400,
         );
         let duration_ms = song

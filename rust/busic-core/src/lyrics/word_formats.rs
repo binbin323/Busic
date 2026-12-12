@@ -160,7 +160,9 @@ pub fn parse_krc(track_id: &str, krc_text: &str, source_type: LyricSourceType) -
             continue;
         }
         if let Some(cap) = re_line_ms().captures(trimmed) {
-            let Ok(raw_start) = cap[1].parse::<i64>() else { continue };
+            let Ok(raw_start) = cap[1].parse::<i64>() else {
+                continue;
+            };
             let line_dur = cap[2].parse::<i64>().unwrap_or(0).max(0);
             let line_start = (raw_start + global_offset_ms).max(0);
             let body = &cap[3];
@@ -190,7 +192,12 @@ pub fn parse_krc(track_id: &str, krc_text: &str, source_type: LyricSourceType) -
 
             let words = normalize_words(parsed_words);
             let text = if !words.is_empty() {
-                words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string()
+                words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<String>()
+                    .trim()
+                    .to_string()
             } else {
                 body.trim().to_string()
             };
@@ -263,8 +270,12 @@ fn decode_krc_language_payload(b64_payload: &str) -> (Vec<Option<String>>, Vec<O
     let mut translations = Vec::new();
     let mut romajis = Vec::new();
     for item in content_arr {
-        let Some(typ) = item.get("type").and_then(|v| v.as_i64()) else { continue };
-        let Some(rows) = item.get("lyricContent").and_then(|v| v.as_array()) else { continue };
+        let Some(typ) = item.get("type").and_then(|v| v.as_i64()) else {
+            continue;
+        };
+        let Some(rows) = item.get("lyricContent").and_then(|v| v.as_array()) else {
+            continue;
+        };
         let extracted: Vec<Option<String>> = rows
             .iter()
             .map(|row| {
@@ -295,22 +306,40 @@ fn join_krc_language_row(parts: &[String], is_romaji: bool) -> Option<String> {
     if !is_romaji {
         let joined = parts.concat();
         let trimmed = joined.trim();
-        return if trimmed.is_empty() { None } else { Some(trimmed.to_string()) };
+        return if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
     }
-    let non_empty: Vec<&str> = parts.iter().map(|s| s.as_str()).filter(|s| !s.is_empty()).collect();
+    let non_empty: Vec<&str> = parts
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+        .collect();
     if non_empty.is_empty() {
         return None;
     }
-    let already_spaced = non_empty.iter().any(|s| s.starts_with(' ') || s.ends_with(' '));
-    let latin_count = non_empty.iter().filter(|s| re_latin_romaji().is_match(s)).count();
-    let needs_space_join = !already_spaced && non_empty.len() > 1 && latin_count * 2 >= non_empty.len();
+    let already_spaced = non_empty
+        .iter()
+        .any(|s| s.starts_with(' ') || s.ends_with(' '));
+    let latin_count = non_empty
+        .iter()
+        .filter(|s| re_latin_romaji().is_match(s))
+        .count();
+    let needs_space_join =
+        !already_spaced && non_empty.len() > 1 && latin_count * 2 >= non_empty.len();
     let joined = if needs_space_join {
         non_empty.join(" ")
     } else {
         non_empty.concat()
     };
     let trimmed = joined.trim();
-    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 // ===== QRC (QQ Music) =====
@@ -327,15 +356,23 @@ pub fn parse_qrc(track_id: &str, qrc_text: &str, source_type: LyricSourceType) -
             continue;
         }
         if let Some(cap) = re_line_ms().captures(trimmed) {
-            let Ok(raw_start) = cap[1].parse::<i64>() else { continue };
+            let Ok(raw_start) = cap[1].parse::<i64>() else {
+                continue;
+            };
             let line_dur = cap[2].parse::<i64>().unwrap_or(0).max(0);
             let line_start = (raw_start + global_offset_ms).max(0);
             let body = &cap[3];
 
-            let parsed_words = parse_postfix_syllables(body, global_offset_ms, Some(raw_start), Some(line_dur));
+            let parsed_words =
+                parse_postfix_syllables(body, global_offset_ms, Some(raw_start), Some(line_dur));
             let words = normalize_words(parsed_words);
             let text = if !words.is_empty() {
-                words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string()
+                words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<String>()
+                    .trim()
+                    .to_string()
             } else {
                 body.trim().to_string()
             };
@@ -373,7 +410,14 @@ pub fn parse_qrc(track_id: &str, qrc_text: &str, source_type: LyricSourceType) -
         return ParsedLyrics::empty(track_id, source_type, Some("QRC"));
     }
 
-    finalize_word_parsed_lines(track_id, raw_lines, Vec::new(), &extra_lrc, source_type, "QRC")
+    finalize_word_parsed_lines(
+        track_id,
+        raw_lines,
+        Vec::new(),
+        &extra_lrc,
+        source_type,
+        "QRC",
+    )
 }
 
 fn extract_qrc_content(raw: &str) -> String {
@@ -402,7 +446,10 @@ fn extract_qrc_content(raw: &str) -> String {
     if let Ok(doc) = Document::parse(&escaped_all) {
         let mut best: Option<String> = None;
         for node in doc.descendants().filter(|n| n.is_element()) {
-            if let Some(attr) = node.attribute("LyricContent").filter(|s| !s.trim().is_empty()) {
+            if let Some(attr) = node
+                .attribute("LyricContent")
+                .filter(|s| !s.trim().is_empty())
+            {
                 let lyric_type = node.attribute("LyricType").unwrap_or("");
                 if lyric_type == "1" || node.tag_name().name().eq_ignore_ascii_case("Lyric_1") {
                     return attr.to_string();
@@ -417,7 +464,10 @@ fn extract_qrc_content(raw: &str) -> String {
         }
     }
 
-    if let Some(cap) = re_qrc_attr_dq().captures(trimmed).or_else(|| re_qrc_attr_sq().captures(trimmed)) {
+    if let Some(cap) = re_qrc_attr_dq()
+        .captures(trimmed)
+        .or_else(|| re_qrc_attr_sq().captures(trimmed))
+    {
         return decode_xml_entities(&cap[2]);
     }
     trimmed.to_string()
@@ -443,7 +493,12 @@ pub fn parse_lys(track_id: &str, lys_text: &str, source_type: LyricSourceType) -
             if words.is_empty() {
                 continue;
             }
-            let text = words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string();
+            let text = words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_string();
             if text.is_empty() {
                 continue;
             }
@@ -468,8 +523,18 @@ pub fn parse_lys(track_id: &str, lys_text: &str, source_type: LyricSourceType) -
                 background_line: None,
             });
         } else if !trimmed.starts_with('[') && re_postfix_word().is_match(trimmed) {
-            let words = normalize_words(parse_postfix_syllables(trimmed, global_offset_ms, None, None));
-            let text = words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string();
+            let words = normalize_words(parse_postfix_syllables(
+                trimmed,
+                global_offset_ms,
+                None,
+                None,
+            ));
+            let text = words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_string();
             if !words.is_empty() && !text.is_empty() {
                 let line_start = words[0].start_ms;
                 let line_end = words
@@ -502,7 +567,14 @@ pub fn parse_lys(track_id: &str, lys_text: &str, source_type: LyricSourceType) -
 
     raw_lines.sort_by_key(|l| l.start_ms);
     let attached = attach_overlapping_background_lines(raw_lines);
-    finalize_word_parsed_lines(track_id, attached, Vec::new(), &extra_lrc, source_type, "LYS")
+    finalize_word_parsed_lines(
+        track_id,
+        attached,
+        Vec::new(),
+        &extra_lrc,
+        source_type,
+        "LYS",
+    )
 }
 
 fn parse_postfix_syllables(
@@ -534,13 +606,7 @@ fn parse_postfix_syllables(
         fls >= 1000
             && raw_words.iter().all(|(s, _, _)| *s < fls)
             && fallback_line_dur_ms.is_none_or(|fld| {
-                fld <= 0
-                    || raw_words
-                        .iter()
-                        .map(|(s, d, _)| s + d)
-                        .max()
-                        .unwrap_or(0)
-                        <= fld + 1000
+                fld <= 0 || raw_words.iter().map(|(s, d, _)| s + d).max().unwrap_or(0) <= fld + 1000
             })
     });
     let base = if treat_as_relative {
@@ -616,7 +682,9 @@ pub fn parse_ttml(track_id: &str, ttml_text: &str, source_type: LyricSourceType)
     for p in p_elements {
         let p_begin = parse_ttml_time_ms(get_attr(p, "begin"));
         let p_end = parse_ttml_time_ms(get_attr(p, "end"));
-        let agent = get_attr(p, "agent").map(str::trim).filter(|s| !s.is_empty());
+        let agent = get_attr(p, "agent")
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if let Some(a) = agent {
             if !observed_agents.iter().any(|x| x == a) {
                 observed_agents.push(a.to_string());
@@ -630,7 +698,12 @@ pub fn parse_ttml(track_id: &str, ttml_text: &str, source_type: LyricSourceType)
         let content = parse_ttml_container(p, true);
         let words = normalize_words(content.words);
         let main_text = if !words.is_empty() {
-            words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string()
+            words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_string()
         } else {
             content.plain_text.trim().to_string()
         };
@@ -726,7 +799,9 @@ pub fn parse_ttml(track_id: &str, ttml_text: &str, source_type: LyricSourceType)
                 .is_some_and(|bg| !bg.words.is_empty())
     });
     let has_translation = raw_lines.iter().any(|l| {
-        l.translation.as_deref().is_some_and(|s| !s.trim().is_empty())
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
             || l.background_line
                 .as_ref()
                 .and_then(|bg| bg.translation.as_deref())
@@ -770,10 +845,16 @@ fn parse_ttml_head_metadata(root: Node) -> TtmlHeadMetadata {
     let mut person_agents = Vec::new();
     let mut other_agents = HashSet::new();
     for agent_el in find_elements_by_local_name(head, "agent") {
-        let Some(id) = get_attr(agent_el, "id").map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(id) = get_attr(agent_el, "id")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
-        let typ = get_attr(agent_el, "type").unwrap_or("").trim().to_ascii_lowercase();
+        let typ = get_attr(agent_el, "type")
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if typ == "other" || typ == "group" {
             other_agents.insert(id.to_string());
         } else {
@@ -796,7 +877,11 @@ fn parse_ttml_head_metadata(root: Node) -> TtmlHeadMetadata {
         .filter_map(|el| {
             let t = extract_flattened_node_text(el);
             let tr = t.trim();
-            if tr.is_empty() { None } else { Some(tr.to_string()) }
+            if tr.is_empty() {
+                None
+            } else {
+                Some(tr.to_string())
+            }
         })
         .collect();
     if !songwriters.is_empty() {
@@ -805,10 +890,15 @@ fn parse_ttml_head_metadata(root: Node) -> TtmlHeadMetadata {
 
     let mut trans_candidates: Vec<(String, HashMap<String, String>)> = Vec::new();
     for tr_block in find_elements_by_local_name(head, "translation") {
-        let lang = get_attr(tr_block, "lang").unwrap_or("").to_ascii_lowercase();
+        let lang = get_attr(tr_block, "lang")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let mut map = HashMap::new();
         for text_el in find_elements_by_local_name(tr_block, "text") {
-            let Some(for_key) = get_attr(text_el, "for").map(str::trim).filter(|s| !s.is_empty()) else {
+            let Some(for_key) = get_attr(text_el, "for")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
                 continue;
             };
             let val = extract_flattened_node_text(text_el).trim().to_string();
@@ -824,10 +914,15 @@ fn parse_ttml_head_metadata(root: Node) -> TtmlHeadMetadata {
 
     let mut romaji_candidates: Vec<(String, HashMap<String, String>)> = Vec::new();
     for ro_block in find_elements_by_local_name(head, "transliteration") {
-        let lang = get_attr(ro_block, "lang").unwrap_or("").to_ascii_lowercase();
+        let lang = get_attr(ro_block, "lang")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let mut map = HashMap::new();
         for text_el in find_elements_by_local_name(ro_block, "text") {
-            let Some(for_key) = get_attr(text_el, "for").map(str::trim).filter(|s| !s.is_empty()) else {
+            let Some(for_key) = get_attr(text_el, "for")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
                 continue;
             };
             let val = extract_flattened_node_text(text_el).trim().to_string();
@@ -839,7 +934,11 @@ fn parse_ttml_head_metadata(root: Node) -> TtmlHeadMetadata {
             romaji_candidates.push((lang, map));
         }
     }
-    let best_romajis = romaji_candidates.into_iter().next().map(|(_, m)| m).unwrap_or_default();
+    let best_romajis = romaji_candidates
+        .into_iter()
+        .next()
+        .map(|(_, m)| m)
+        .unwrap_or_default();
 
     TtmlHeadMetadata {
         primary_agent_id: primary_agent,
@@ -908,7 +1007,8 @@ fn parse_ttml_container(element: Node, allow_background: bool) -> TtmlContentRes
             if raw.is_empty() {
                 continue;
             }
-            let is_pretty_indent = raw.trim().is_empty() && (raw.contains('\n') || raw.contains('\r'));
+            let is_pretty_indent =
+                raw.trim().is_empty() && (raw.contains('\n') || raw.contains('\r'));
             if is_pretty_indent {
                 continue;
             }
@@ -944,21 +1044,25 @@ fn parse_ttml_container(element: Node, allow_background: bool) -> TtmlContentRes
             if tag != "span" {
                 continue;
             }
-            let role = get_attr(node, "role").unwrap_or("").trim().to_ascii_lowercase();
+            let role = get_attr(node, "role")
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
             match role.as_str() {
                 "x-translation" => {
                     let txt = extract_flattened_node_text(node).trim().to_string();
                     if !txt.is_empty() {
                         let lang = get_attr(node, "lang").unwrap_or("").to_ascii_lowercase();
-                        let score = if lang.starts_with("zh-hans") || lang == "zh-cn" || lang == "zh" {
-                            4
-                        } else if lang.starts_with("zh") {
-                            3
-                        } else if lang.is_empty() {
-                            2
-                        } else {
-                            1
-                        };
+                        let score =
+                            if lang.starts_with("zh-hans") || lang == "zh-cn" || lang == "zh" {
+                                4
+                            } else if lang.starts_with("zh") {
+                                3
+                            } else if lang.is_empty() {
+                                2
+                            } else {
+                                1
+                            };
                         if score > translation_lang_score {
                             translation = Some(txt);
                             translation_lang_score = score;
@@ -976,7 +1080,12 @@ fn parse_ttml_container(element: Node, allow_background: bool) -> TtmlContentRes
                         let bg_parsed = parse_ttml_container(node, false);
                         let bg_words = normalize_words(bg_parsed.words);
                         let bg_text = if !bg_words.is_empty() {
-                            bg_words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_string()
+                            bg_words
+                                .iter()
+                                .map(|w| w.text.as_str())
+                                .collect::<String>()
+                                .trim()
+                                .to_string()
                         } else {
                             bg_parsed.plain_text.trim().to_string()
                         };
@@ -985,7 +1094,9 @@ fn parse_ttml_container(element: Node, allow_background: bool) -> TtmlContentRes
                                 .or_else(|| bg_words.first().map(|w| w.start_ms))
                                 .unwrap_or(-1);
                             let bg_end = parse_ttml_time_ms(get_attr(node, "end"))
-                                .or_else(|| bg_words.iter().map(|w| w.start_ms + w.duration_ms).max())
+                                .or_else(|| {
+                                    bg_words.iter().map(|w| w.start_ms + w.duration_ms).max()
+                                })
                                 .unwrap_or(bg_start.max(0) + 2000);
                             background_line = Some(LyricLine {
                                 start_ms: bg_start,
@@ -1067,7 +1178,10 @@ fn extract_flattened_node_text(element: Node) -> String {
             }
             sb.push_str(&re_ws_newlines().replace_all(raw, " "));
         } else if node.is_element() {
-            let role = get_attr(node, "role").unwrap_or("").trim().to_ascii_lowercase();
+            let role = get_attr(node, "role")
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
             if role == "x-translation" || role == "x-roman" || role == "x-bg" {
                 continue;
             }
@@ -1103,7 +1217,10 @@ pub fn parse_ttml_time_ms(raw: Option<&str>) -> Option<i64> {
     }
     if let Some(cap) = re_ttml_offset().captures(trimmed) {
         let value = cap[1].replace(',', ".").parse::<f64>().ok()?;
-        let unit = cap.get(2).map(|x| x.as_str().to_ascii_lowercase()).unwrap_or_default();
+        let unit = cap
+            .get(2)
+            .map(|x| x.as_str().to_ascii_lowercase())
+            .unwrap_or_default();
         let ms = match unit.as_str() {
             "ms" => value as i64,
             "m" => (value * 60_000.0) as i64,
@@ -1159,7 +1276,9 @@ fn finalize_word_parsed_lines(
                 .is_some_and(|bg| !bg.words.is_empty())
     });
     let has_translation = merged.iter().any(|l| {
-        l.translation.as_deref().is_some_and(|s| !s.trim().is_empty())
+        l.translation
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
             || l.background_line
                 .as_ref()
                 .and_then(|bg| bg.translation.as_deref())

@@ -1,8 +1,6 @@
 use busic_core::model::{AudioTrack, palette_for_seed};
 use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
-use egui::{
-    Align2, Color32, CornerRadius, Id, Margin, Rect, ScrollArea, Sense, Ui, pos2, vec2,
-};
+use egui::{Align2, Color32, CornerRadius, Id, Margin, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 
 use crate::platform::PermissionKind;
 use crate::state::{
@@ -66,7 +64,10 @@ pub fn show_mine_tab(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
         },
     );
 
-    let scroll_y = ctx.data(|d| d.get_temp::<f32>(Id::unique("mine_scroll_y")).unwrap_or(0.0));
+    let scroll_y = ctx.data(|d| {
+        d.get_temp::<f32>(Id::unique("mine_scroll_y"))
+            .unwrap_or(0.0)
+    });
     let full_rect = ui.max_rect();
     let aura_h = 310.0 + state.insets.top;
     let aura_rect = Rect::from_min_size(
@@ -224,7 +225,11 @@ fn render_mine_header(
     let word_pos = pos2(hdr_rect.left(), hdr_rect.center().y + dy);
     let word_w = ui
         .painter()
-        .layout_no_wrap(title_str.to_string(), font_bold(34.0), fade_c(theme.on_surface, a))
+        .layout_no_wrap(
+            title_str.to_string(),
+            font_bold(34.0),
+            fade_c(theme.on_surface, a),
+        )
         .size()
         .x;
     paint_bold_text(
@@ -308,7 +313,8 @@ fn render_mine_header(
         },
         SpringSpec::FAST_SPATIAL,
     );
-    ui.painter().circle_filled(src_center, 22.0 * src_sc, btn_bg);
+    ui.painter()
+        .circle_filled(src_center, 22.0 * src_sc, btn_bg);
     paint_icon(
         ui.painter(),
         src_center,
@@ -343,7 +349,8 @@ fn render_mine_header(
             },
         SpringSpec::GENTLE_ENTRANCE,
     );
-    ui.painter().circle_filled(set_center, 22.0 * set_sc, btn_bg);
+    ui.painter()
+        .circle_filled(set_center, 22.0 * set_sc, btn_bg);
     paint_icon_rotated(
         ui.painter(),
         set_center,
@@ -383,10 +390,7 @@ fn render_personal_hero(
         return;
     }
 
-    let draw_rect = Rect::from_center_size(
-        slot.center() + vec2(0.0, dy),
-        slot.size() * enter_sc,
-    );
+    let draw_rect = Rect::from_center_size(slot.center() + vec2(0.0, dy), slot.size() * enter_sc);
 
     let card_bg = if theme.dark {
         theme.surface_container_high
@@ -442,11 +446,8 @@ fn render_personal_hero(
     let avatar_c = pos2(draw_rect.left() + 42.0, draw_rect.top() + 42.0);
     if let Some(url) = avatar_url.as_deref().filter(|s| !s.trim().is_empty()) {
         // Subtle tonal halo behind circular avatar
-        ui.painter().circle_filled(
-            avatar_c,
-            26.0,
-            fade_c(theme.primary_container, a),
-        );
+        ui.painter()
+            .circle_filled(avatar_c, 26.0, fade_c(theme.primary_container, a));
         let av_rect = Rect::from_center_size(avatar_c, vec2(48.0, 48.0));
         paint_artwork_rect_parallax(
             ui,
@@ -575,11 +576,8 @@ fn render_personal_hero(
     let mut sub_x = text_x;
     if is_vip {
         let vip_r = Rect::from_min_size(pos2(sub_x, avatar_c.y + 3.0), vec2(32.0, 17.0));
-        ui.painter().rect_filled(
-            vip_r,
-            CornerRadius::same(8),
-            fade_c(p_bg, a),
-        );
+        ui.painter()
+            .rect_filled(vip_r, CornerRadius::same(8), fade_c(p_bg, a));
         paint_bold_text(
             ui.painter(),
             vip_r.center(),
@@ -660,11 +658,8 @@ fn render_personal_hero(
         );
         let m_draw = Rect::from_center_size(m_slot.center(), m_slot.size() * m_sc);
         if hidden_key != Some(key) {
-            ui.painter().rect_filled(
-                m_draw,
-                CornerRadius::same(18),
-                fade_c(metric_bg, a),
-            );
+            ui.painter()
+                .rect_filled(m_draw, CornerRadius::same(18), fade_c(metric_bg, a));
             let anim_n = animate_spring(
                 &ctx,
                 Id::unique((key, "cnt")),
@@ -1027,7 +1022,12 @@ fn render_cloud_accounts_section(
         } else {
             None
         };
-        if section_header(ui, state.t("云端服务", "Cloud Services"), refresh_lbl, theme) {
+        if section_header(
+            ui,
+            state.t("云端服务", "Cloud Services"),
+            refresh_lbl,
+            theme,
+        ) {
             if state.netease_account.is_some() {
                 state.refresh_netease_account();
             }
@@ -1060,7 +1060,10 @@ fn render_cloud_accounts_section(
             (
                 state.t("网易云音乐", "NetEase Cloud Music").to_string(),
                 state
-                    .t("同步歌单、每日推荐与高品音源", "Sync playlists & lossless audio")
+                    .t(
+                        "同步歌单、每日推荐与高品音源",
+                        "Sync playlists & lossless audio",
+                    )
                     .to_string(),
                 None,
                 false,
@@ -1117,7 +1120,10 @@ fn render_cloud_accounts_section(
             (
                 state.t("QQ 音乐", "QQ Music").to_string(),
                 state
-                    .t("扫码同步我喜欢与自建歌单", "QR sign-in for favorites & playlists")
+                    .t(
+                        "扫码同步我喜欢与自建歌单",
+                        "QR sign-in for favorites & playlists",
+                    )
                     .to_string(),
                 None,
             )
@@ -1396,7 +1402,10 @@ fn render_user_playlists_section(
         );
         let s_str = truncate_to_width(
             ui.painter(),
-            state.t("轻点此处自由整理本地与云端歌曲", "Tap here to curate local & cloud tracks"),
+            state.t(
+                "轻点此处自由整理本地与云端歌曲",
+                "Tap here to curate local & cloud tracks",
+            ),
             font_regular(12.0),
             max_w,
         );
@@ -1460,14 +1469,10 @@ fn render_user_playlists_section(
         let draw = Rect::from_center_size(slot.center(), slot.size() * sc);
         let ns_a = a * state.non_shared_card_alpha(&card_key, &ctx);
 
-        let cover_rect = Rect::from_center_size(
-            pos2(draw.left() + 34.0, draw.center().y),
-            vec2(46.0, 46.0),
-        );
-        let rest_cover = Rect::from_center_size(
-            pos2(slot.left() + 34.0, slot.center().y),
-            vec2(46.0, 46.0),
-        );
+        let cover_rect =
+            Rect::from_center_size(pos2(draw.left() + 34.0, draw.center().y), vec2(46.0, 46.0));
+        let rest_cover =
+            Rect::from_center_size(pos2(slot.left() + 34.0, slot.center().y), vec2(46.0, 46.0));
 
         if hidden_key != Some(card_key.as_str()) {
             let bg = if resp.is_pointer_button_down_on() && !play_down {
@@ -1477,11 +1482,8 @@ fn render_user_playlists_section(
             } else {
                 theme.surface_container_low
             };
-            ui.painter().rect_filled(
-                draw,
-                segmented_item_radius(idx, len, 22, 6),
-                fade_c(bg, a),
-            );
+            ui.painter()
+                .rect_filled(draw, segmented_item_radius(idx, len, 22, 6), fade_c(bg, a));
 
             // Dynamic playlist cover: 2x2 mosaic (>= 4 tracks), single cover (1..3 tracks), or Queue squircle
             if tracks.len() >= 4 {
@@ -1531,11 +1533,7 @@ fn render_user_playlists_section(
                 ui.painter().text(
                     pos2(text_x, draw.center().y + 10.5),
                     Align2::LEFT_CENTER,
-                    format!(
-                        "{} {}",
-                        pl.track_ids.len(),
-                        state.t("首歌曲", "tracks")
-                    ),
+                    format!("{} {}", pl.track_ids.len(), state.t("首歌曲", "tracks")),
                     font_regular(12.0),
                     fade_c(theme.on_surface_variant, ns_a),
                 );
@@ -1674,11 +1672,12 @@ fn render_cloud_playlists_section(
     let has_qq = !state.qq_playlists.is_empty();
     let filter_id = Id::unique("mine_cloud_pl_filter");
     let mut active_filter = ctx.data(|d| {
-        d.get_temp::<CloudPlaylistFilter>(filter_id).unwrap_or(if has_ncm {
-            CloudPlaylistFilter::Netease
-        } else {
-            CloudPlaylistFilter::Qq
-        })
+        d.get_temp::<CloudPlaylistFilter>(filter_id)
+            .unwrap_or(if has_ncm {
+                CloudPlaylistFilter::Netease
+            } else {
+                CloudPlaylistFilter::Qq
+            })
     });
     if active_filter == CloudPlaylistFilter::Netease && !has_ncm && has_qq {
         active_filter = CloudPlaylistFilter::Qq;
@@ -1709,11 +1708,19 @@ fn render_cloud_playlists_section(
             let tabs = [
                 (
                     CloudPlaylistFilter::Netease,
-                    format!("{} ({})", state.t("网易云", "NetEase"), state.netease_playlists.len()),
+                    format!(
+                        "{} ({})",
+                        state.t("网易云", "NetEase"),
+                        state.netease_playlists.len()
+                    ),
                 ),
                 (
                     CloudPlaylistFilter::Qq,
-                    format!("{} ({})", state.t("QQ 音乐", "QQ Music"), state.qq_playlists.len()),
+                    format!(
+                        "{} ({})",
+                        state.t("QQ 音乐", "QQ Music"),
+                        state.qq_playlists.len()
+                    ),
                 ),
             ];
             for (kind, label) in tabs {

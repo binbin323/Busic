@@ -251,9 +251,13 @@ mod tests {
         let block1_start = BreezeStft::BLOCK_FRAMES * 2;
         let mut max_err = 0.0f32;
         for i in 0..(BreezeStft::BLOCK_FRAMES * 2) {
-            let err = (synthesized[BreezeStft::BLOCK_FRAMES * 2 + i] - signal[block1_start + i]).abs();
+            let err =
+                (synthesized[BreezeStft::BLOCK_FRAMES * 2 + i] - signal[block1_start + i]).abs();
             max_err = max_err.max(err);
         }
-        assert!(max_err < 1e-3, "max STFT round-trip error too high: {max_err}");
+        assert!(
+            max_err < 1e-3,
+            "max STFT round-trip error too high: {max_err}"
+        );
     }
 }

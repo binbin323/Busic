@@ -1,7 +1,6 @@
 use busic_core::model::{StemEngineStatus, StemPreset, StemSeparationConfig};
 use egui::{
-    Align, Align2, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2,
-    vec2,
+    Align, Align2, Color32, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, pos2, vec2,
 };
 
 use crate::state::BusicState;
@@ -13,21 +12,16 @@ use crate::ui::theme::BusicTheme;
 
 /// Exact 61-bar fixed waveform amplitudes for Breeze live stem balance slider.
 const FIXED_WAVEFORM_AMPLITUDES: [f32; 61] = [
-    0.16, 0.24, 0.34, 0.28, 0.44, 0.52, 0.38, 0.62, 0.48, 0.72,
-    0.58, 0.42, 0.68, 0.80, 0.64, 0.46, 0.74, 0.88, 0.70, 0.54,
-    0.82, 0.94, 0.76, 0.60, 0.86, 0.98, 0.78, 0.66, 0.90, 0.84,
-    1.00,
-    0.84, 0.90, 0.66, 0.78, 0.98, 0.86, 0.60, 0.76, 0.94, 0.82,
-    0.54, 0.70, 0.88, 0.74, 0.46, 0.64, 0.80, 0.68, 0.42, 0.58,
-    0.72, 0.48, 0.62, 0.38, 0.52, 0.44, 0.28, 0.34, 0.24, 0.16,
+    0.16, 0.24, 0.34, 0.28, 0.44, 0.52, 0.38, 0.62, 0.48, 0.72, 0.58, 0.42, 0.68, 0.80, 0.64, 0.46,
+    0.74, 0.88, 0.70, 0.54, 0.82, 0.94, 0.76, 0.60, 0.86, 0.98, 0.78, 0.66, 0.90, 0.84, 1.00, 0.84,
+    0.90, 0.66, 0.78, 0.98, 0.86, 0.60, 0.76, 0.94, 0.82, 0.54, 0.70, 0.88, 0.74, 0.46, 0.64, 0.80,
+    0.68, 0.42, 0.58, 0.72, 0.48, 0.62, 0.38, 0.52, 0.44, 0.28, 0.34, 0.24, 0.16,
 ];
 
-pub fn show_stem_mixer_sheet(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
-    let title = state.t("Breeze 人声分轨", "Breeze Vocal Separation").to_string();
+pub fn show_stem_mixer_sheet(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
+    let title = state
+        .t("Breeze 人声分轨", "Breeze Vocal Separation")
+        .to_string();
     let time_s = ctx.input(|i| i.time) as f32;
     let dismissed = modal_bottom_sheet(
         ctx,
@@ -114,11 +108,11 @@ pub fn show_stem_mixer_sheet(
                                     );
                                 }
                                 ui.painter().circle_filled(dr.center(), 3.8, dot_color);
-                                ui.label(
-                                    RichText::new(status_text)
-                                        .size(12.0)
-                                        .color(if pulse { dot_color } else { theme.on_surface_variant }),
-                                );
+                                ui.label(RichText::new(status_text).size(12.0).color(if pulse {
+                                    dot_color
+                                } else {
+                                    theme.on_surface_variant
+                                }));
                             });
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -130,8 +124,9 @@ pub fn show_stem_mixer_sheet(
                                 } else if (cfg.vocal_gain - 1.0).abs() < 1e-4
                                     && (cfg.accompaniment_gain - 1.0).abs() < 1e-4
                                 {
-                                    cfg =
-                                        StemSeparationConfig::from_preset(StemPreset::Accompaniment);
+                                    cfg = StemSeparationConfig::from_preset(
+                                        StemPreset::Accompaniment,
+                                    );
                                 }
                                 state.update_stem_config(cfg);
                             }

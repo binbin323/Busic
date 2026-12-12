@@ -1,8 +1,8 @@
 use busic_core::i18n::AppLanguageOption;
 use busic_core::model::{
-    AudioTrack, LibrarySubTab, Md3ColorSeed, NeteaseQuality, OnlineSourceKind,
-    OpenSourceComponent, PlayMode, SleepTimerOption, ThemeColorSource, ThemeMode, TrackSortOrder,
-    TrackSource, format_duration_ms, palette_for_seed,
+    AudioTrack, LibrarySubTab, Md3ColorSeed, NeteaseQuality, OnlineSourceKind, OpenSourceComponent,
+    PlayMode, SleepTimerOption, ThemeColorSource, ThemeMode, TrackSortOrder, TrackSource,
+    format_duration_ms, palette_for_seed,
 };
 use egui::{
     Align, Align2, Color32, CornerRadius, Id, Layout, Margin, Rect, RichText, ScrollArea, Sense,
@@ -36,20 +36,26 @@ pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
             bottom: 0,
         })
         .show(ui, |ui| {
-            let back = top_bar(ui, state.t("本地音乐", "Local Music"), theme, true, |ui| {
-                if icon_button(
-                    ui,
-                    40.0,
-                    Icon::Refresh,
-                    17.0,
-                    theme.surface_container_high,
-                    theme.on_surface,
-                )
-                .clicked()
-                {
-                    state.trigger_local_scan();
-                }
-            });
+            let back = top_bar(
+                ui,
+                state.t("本地音乐", "Local Music"),
+                theme,
+                true,
+                |ui| {
+                    if icon_button(
+                        ui,
+                        40.0,
+                        Icon::Refresh,
+                        17.0,
+                        theme.surface_container_high,
+                        theme.on_surface,
+                    )
+                    .clicked()
+                    {
+                        state.trigger_local_scan();
+                    }
+                },
+            );
             if back {
                 state.go_back();
             }
@@ -126,7 +132,10 @@ pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
                                         RichText::new(if state.local_scanning {
                                             state.t("正在扫描本地音频…", "Scanning local audio…")
                                         } else {
-                                            state.t("未发现本地音频文件", "No local audio tracks found")
+                                            state.t(
+                                                "未发现本地音频文件",
+                                                "No local audio tracks found",
+                                            )
                                         })
                                         .color(theme.on_surface_variant),
                                     );
@@ -167,10 +176,14 @@ pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
 
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         let sort_lbl = match state.track_sort {
-                                            TrackSortOrder::Default => state.t("默认排序", "Default"),
+                                            TrackSortOrder::Default => {
+                                                state.t("默认排序", "Default")
+                                            }
                                             TrackSortOrder::Title => state.t("按标题", "Title"),
                                             TrackSortOrder::Artist => state.t("按歌手", "Artist"),
-                                            TrackSortOrder::Duration => state.t("按时长", "Duration"),
+                                            TrackSortOrder::Duration => {
+                                                state.t("按时长", "Duration")
+                                            }
                                         };
                                         if filled_pill_button(
                                             ui,
@@ -275,7 +288,10 @@ pub fn show_local_music(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme)
                                                 launch_rect: cover,
                                                 radius: 14.0,
                                                 cover_url: alb.album_art_uri.clone(),
-                                                track_uri: alb.tracks.first().map(|t| t.uri.clone()),
+                                                track_uri: alb
+                                                    .tracks
+                                                    .first()
+                                                    .map(|t| t.uri.clone()),
                                                 file_path: alb
                                                     .tracks
                                                     .first()
@@ -313,8 +329,7 @@ fn render_folder_list(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
     let len = folders.len();
     ui.spacing_mut().item_spacing.y = 3.0;
     for (idx, folder) in folders.iter().enumerate() {
-        let (rect, resp) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 66.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 66.0), Sense::click());
         let bg = if resp.hovered() {
             theme.surface_container
         } else {
@@ -322,10 +337,8 @@ fn render_folder_list(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
         };
         ui.painter()
             .rect_filled(rect, segmented_item_radius(idx, len, 22, 6), bg);
-        let icon_box = Rect::from_center_size(
-            pos2(rect.left() + 32.0, rect.center().y),
-            vec2(42.0, 42.0),
-        );
+        let icon_box =
+            Rect::from_center_size(pos2(rect.left() + 32.0, rect.center().y), vec2(42.0, 42.0));
         ui.painter()
             .rect_filled(icon_box, CornerRadius::same(14), theme.tertiary_container);
         paint_icon(
@@ -411,14 +424,22 @@ pub fn show_local_folders(ui: &mut Ui, state: &mut BusicState, theme: &BusicThem
             bottom: 0,
         })
         .show(ui, |ui| {
-            if top_bar(ui, state.t("本地文件夹", "Local Folders"), theme, true, |_| {}) {
+            if top_bar(
+                ui,
+                state.t("本地文件夹", "Local Folders"),
+                theme,
+                true,
+                |_| {},
+            ) {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                render_folder_list(ui, state, theme);
-                ui.add_space(bottom_pad);
-            });
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    render_folder_list(ui, state, theme);
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -460,11 +481,13 @@ pub fn show_folder_detail(
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                render_segmented_tracks(ui, &tracks, state, theme);
-                ui.add_space(bottom_pad);
-            });
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    render_segmented_tracks(ui, &tracks, state, theme);
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -489,59 +512,61 @@ pub fn show_album_detail(
             if top_bar(ui, state.t("专辑", "Album"), theme, true, |_| {}) {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                tonal_card_frame(theme.primary_container, 28).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
-                        let cur_route = Route::AlbumDetail {
-                            title: title.to_string(),
-                            artist: artist.to_string(),
-                            tracks: tracks.to_vec(),
-                            cover_uri: cover_uri.map(|s| s.to_string()),
-                        };
-                        let flying = state.report_shared_dest_artwork(&cur_route, r, 20.0);
-                        if !flying {
-                            paint_artwork_rect(
-                                ui,
-                                r,
-                                20.0,
-                                cover_uri,
-                                tracks.first().map(|t| t.uri.as_str()),
-                                tracks.first().and_then(|t| t.file_path.as_deref()),
-                                palette_for_seed(title),
-                                &mut state.artwork,
-                            );
-                        }
-                        ui.add_space(10.0);
-                        ui.vertical(|ui| {
-                            bold_label(ui, title, 19.0, theme.on_primary_container);
-                            ui.label(
-                                RichText::new(artist)
-                                    .size(13.5)
-                                    .color(theme.on_primary_container.gamma_multiply(0.78)),
-                            );
-                            ui.add_space(10.0);
-                            if !tracks.is_empty()
-                                && filled_pill_button(
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    tonal_card_frame(theme.primary_container, 28).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+                            let cur_route = Route::AlbumDetail {
+                                title: title.to_string(),
+                                artist: artist.to_string(),
+                                tracks: tracks.to_vec(),
+                                cover_uri: cover_uri.map(|s| s.to_string()),
+                            };
+                            let flying = state.report_shared_dest_artwork(&cur_route, r, 20.0);
+                            if !flying {
+                                paint_artwork_rect(
                                     ui,
-                                    state.t("播放专辑", "Play Album"),
-                                    Some(Icon::Play),
-                                    theme.primary,
-                                    theme.on_primary,
-                                )
-                                .clicked()
-                            {
-                                state.play_track(tracks[0].clone(), tracks.to_vec());
+                                    r,
+                                    20.0,
+                                    cover_uri,
+                                    tracks.first().map(|t| t.uri.as_str()),
+                                    tracks.first().and_then(|t| t.file_path.as_deref()),
+                                    palette_for_seed(title),
+                                    &mut state.artwork,
+                                );
                             }
+                            ui.add_space(10.0);
+                            ui.vertical(|ui| {
+                                bold_label(ui, title, 19.0, theme.on_primary_container);
+                                ui.label(
+                                    RichText::new(artist)
+                                        .size(13.5)
+                                        .color(theme.on_primary_container.gamma_multiply(0.78)),
+                                );
+                                ui.add_space(10.0);
+                                if !tracks.is_empty()
+                                    && filled_pill_button(
+                                        ui,
+                                        state.t("播放专辑", "Play Album"),
+                                        Some(Icon::Play),
+                                        theme.primary,
+                                        theme.on_primary,
+                                    )
+                                    .clicked()
+                                {
+                                    state.play_track(tracks[0].clone(), tracks.to_vec());
+                                }
+                            });
                         });
                     });
+                    ui.add_space(14.0);
+                    render_segmented_tracks(ui, tracks, state, theme);
+                    ui.add_space(bottom_pad);
                 });
-                ui.add_space(14.0);
-                render_segmented_tracks(ui, tracks, state, theme);
-                ui.add_space(bottom_pad);
-            });
         });
 }
 
@@ -552,7 +577,13 @@ pub fn show_favorites(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
 
 pub fn show_recent(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
     let tracks = state.recent_tracks();
-    show_simple_track_page(ui, state.t("最近播放", "Recently Played"), &tracks, state, theme);
+    show_simple_track_page(
+        ui,
+        state.t("最近播放", "Recently Played"),
+        &tracks,
+        state,
+        theme,
+    );
 }
 
 fn show_simple_track_page(
@@ -588,21 +619,23 @@ fn show_simple_track_page(
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                if tracks.is_empty() {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new(state.t("暂无歌曲", "No tracks yet"))
-                                .color(theme.on_surface_variant),
-                        );
-                    });
-                } else {
-                    render_segmented_tracks(ui, tracks, state, theme);
-                }
-                ui.add_space(bottom_pad);
-            });
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    if tracks.is_empty() {
+                        card_frame(theme, 24).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(state.t("暂无歌曲", "No tracks yet"))
+                                    .color(theme.on_surface_variant),
+                            );
+                        });
+                    } else {
+                        render_segmented_tracks(ui, tracks, state, theme);
+                    }
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -653,47 +686,48 @@ pub fn show_user_playlist_detail(
             if back {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                if !tracks.is_empty() {
-                    if filled_pill_button(
-                        ui,
-                        state.t("播放全部", "Play All"),
-                        Some(Icon::Play),
-                        theme.primary,
-                        theme.on_primary,
-                    )
-                    .clicked()
-                    {
-                        state.play_track(tracks[0].clone(), tracks.clone());
-                    }
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
                     ui.add_space(12.0);
-                    render_segmented_tracks(ui, &tracks, state, theme);
-                } else if is_hydrating || state.is_playlist_hydrating(&pl) {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new(state.t(
-                                "正在加载歌单曲目…",
-                                "Loading playlist tracks…",
-                            ))
-                            .color(theme.on_surface_variant),
-                        );
-                    });
-                } else {
-                    card_frame(theme, 24).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new(state.t(
-                                "歌单为空，可在歌曲菜单中添加曲目",
-                                "Playlist is empty",
-                            ))
-                            .color(theme.on_surface_variant),
-                        );
-                    });
-                }
-                ui.add_space(bottom_pad);
-            });
+                    if !tracks.is_empty() {
+                        if filled_pill_button(
+                            ui,
+                            state.t("播放全部", "Play All"),
+                            Some(Icon::Play),
+                            theme.primary,
+                            theme.on_primary,
+                        )
+                        .clicked()
+                        {
+                            state.play_track(tracks[0].clone(), tracks.clone());
+                        }
+                        ui.add_space(12.0);
+                        render_segmented_tracks(ui, &tracks, state, theme);
+                    } else if is_hydrating || state.is_playlist_hydrating(&pl) {
+                        card_frame(theme, 24).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(
+                                    state.t("正在加载歌单曲目…", "Loading playlist tracks…"),
+                                )
+                                .color(theme.on_surface_variant),
+                            );
+                        });
+                    } else {
+                        card_frame(theme, 24).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(
+                                    state
+                                        .t("歌单为空，可在歌曲菜单中添加曲目", "Playlist is empty"),
+                                )
+                                .color(theme.on_surface_variant),
+                            );
+                        });
+                    }
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -837,8 +871,7 @@ fn paint_search_chip(
     } else {
         bg
     };
-    ui.painter()
-        .rect_filled(draw, CornerRadius::same(18), fill);
+    ui.painter().rect_filled(draw, CornerRadius::same(18), fill);
 
     let total_w = galley.size().x + icon_w;
     let start_x = draw.center().x - total_w * 0.5;
@@ -878,11 +911,7 @@ fn collect_search_discovery_terms(state: &BusicState) -> Vec<String> {
         if terms.len() >= 10 {
             return;
         }
-        let primary = raw
-            .split(['/', '、', ','])
-            .next()
-            .unwrap_or(raw)
-            .trim();
+        let primary = raw.split(['/', '、', ',']).next().unwrap_or(raw).trim();
         if primary.is_empty()
             || primary.chars().count() < 2
             || primary.chars().count() > 16
@@ -893,7 +922,11 @@ fn collect_search_discovery_terms(state: &BusicState) -> Vec<String> {
         {
             return;
         }
-        if state.recent_searches.iter().any(|r| r.eq_ignore_ascii_case(primary)) {
+        if state
+            .recent_searches
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(primary))
+        {
             return;
         }
         if !terms.iter().any(|t| t.eq_ignore_ascii_case(primary)) {
@@ -967,9 +1000,11 @@ fn paint_search_result_header(
 
     if !tracks.is_empty() {
         let play_lbl = state.t("播放全部", "Play All");
-        let g = ui
-            .painter()
-            .layout_no_wrap(play_lbl.to_string(), font_medium(12.8), theme.on_primary_container);
+        let g = ui.painter().layout_no_wrap(
+            play_lbl.to_string(),
+            font_medium(12.8),
+            theme.on_primary_container,
+        );
         let btn_w = (g.size().x + 36.0).max(78.0);
         let btn_rect = Rect::from_min_size(
             pos2(row_r.right() - btn_w, row_r.center().y - 16.0),
@@ -979,7 +1014,11 @@ fn paint_search_result_header(
         let sc = animate_spring(
             ui.ctx(),
             Id::unique("search_play_all_sc"),
-            if resp.is_pointer_button_down_on() { 0.94 } else { 1.0 },
+            if resp.is_pointer_button_down_on() {
+                0.94
+            } else {
+                1.0
+            },
             SpringSpec::FAST_SPATIAL,
         );
         let draw = Rect::from_center_size(btn_rect.center(), btn_rect.size() * sc);
@@ -1054,13 +1093,19 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             }
 
             // Integrated leading Back button (exact vertical center)
-            let back_rect =
-                Rect::from_center_size(pos2(bar_rect.left() + 26.0, bar_rect.center().y), vec2(40.0, 40.0));
+            let back_rect = Rect::from_center_size(
+                pos2(bar_rect.left() + 26.0, bar_rect.center().y),
+                vec2(40.0, 40.0),
+            );
             let bresp = ui.interact(back_rect, Id::unique("search_bar_back"), Sense::click());
             let bsc = animate_spring(
                 &ctx,
                 Id::unique("search_bar_back_sc"),
-                if bresp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                if bresp.is_pointer_button_down_on() {
+                    0.88
+                } else {
+                    1.0
+                },
                 SpringSpec::FAST_SPATIAL,
             );
             if bresp.is_pointer_button_down_on() || bresp.hovered() {
@@ -1094,7 +1139,11 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                 let ssc = animate_spring(
                     &ctx,
                     Id::unique("search_bar_submit_sc"),
-                    if sresp.is_pointer_button_down_on() { 0.90 } else { 1.0 },
+                    if sresp.is_pointer_button_down_on() {
+                        0.90
+                    } else {
+                        1.0
+                    },
                     SpringSpec::FAST_SPATIAL,
                 );
                 ui.painter()
@@ -1119,7 +1168,11 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                 let csc = animate_spring(
                     &ctx,
                     Id::unique("search_bar_clear_sc"),
-                    if cresp.is_pointer_button_down_on() { 0.88 } else { 1.0 },
+                    if cresp.is_pointer_button_down_on() {
+                        0.88
+                    } else {
+                        1.0
+                    },
                     SpringSpec::FAST_SPATIAL,
                 );
                 ui.painter().circle_filled(
@@ -1310,15 +1363,14 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                                     ui.set_width(ui.available_width());
                                     ui.add_space(14.0);
                                     ui.vertical_centered(|ui| {
-                                        let (dots_r, _) =
-                                            ui.allocate_exact_size(vec2(64.0, 22.0), Sense::hover());
+                                        let (dots_r, _) = ui
+                                            .allocate_exact_size(vec2(64.0, 22.0), Sense::hover());
                                         let dot_colors =
                                             [theme.primary, theme.secondary, theme.tertiary];
                                         for (i, col) in dot_colors.iter().enumerate() {
                                             let phase = t * 5.2 - i as f32 * 0.85;
                                             let lift = phase.sin().max(0.0);
-                                            let cx =
-                                                dots_r.center().x + (i as f32 - 1.0) * 18.0;
+                                            let cx = dots_r.center().x + (i as f32 - 1.0) * 18.0;
                                             let cy = dots_r.center().y - lift * 6.0;
                                             let rad = 4.2 + lift * 1.4;
                                             ui.painter().circle_filled(pos2(cx, cy), rad, *col);
@@ -1516,7 +1568,11 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                                     let tsc = animate_spring(
                                         &ctx,
                                         Id::unique("search_action_tile_sc"),
-                                        if tresp.is_pointer_button_down_on() { 0.97 } else { 1.0 },
+                                        if tresp.is_pointer_button_down_on() {
+                                            0.97
+                                        } else {
+                                            1.0
+                                        },
                                         SpringSpec::FAST_SPATIAL,
                                     );
                                     let draw = Rect::from_center_size(tr.center(), tr.size() * tsc);
@@ -1569,10 +1625,8 @@ pub fn show_search(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                                     if !local_matches.is_empty() {
                                         ui.add_space(18.0);
                                         let hdr_w = ui.available_width().max(120.0);
-                                        let (hr, _) = ui.allocate_exact_size(
-                                            vec2(hdr_w, 24.0),
-                                            Sense::hover(),
-                                        );
+                                        let (hr, _) = ui
+                                            .allocate_exact_size(vec2(hdr_w, 24.0), Sense::hover());
                                         paint_bold_text(
                                             ui.painter(),
                                             pos2(hr.left() + 4.0, hr.center().y),
@@ -1664,348 +1718,403 @@ pub fn show_settings(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             if top_bar(ui, state.t("设置与外观", "Settings"), theme, true, |_| {}) {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
 
-                // ===== Group 1: MD3E Appearance & Dynamic Color =====
-                group_label(ui, state.t("MD3E 外观与动态取色", "MD3E Appearance & Color"), theme);
-                ui.add_space(6.0);
-                ui.spacing_mut().item_spacing.y = 3.0;
-                let show_presets = state.settings.color_source == ThemeColorSource::Preset;
-                let group1_len = if show_presets { 4 } else { 3 };
+                    // ===== Group 1: MD3E Appearance & Dynamic Color =====
+                    group_label(
+                        ui,
+                        state.t("MD3E 外观与动态取色", "MD3E Appearance & Color"),
+                        theme,
+                    );
+                    ui.add_space(6.0);
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let show_presets = state.settings.color_source == ThemeColorSource::Preset;
+                    let group1_len = if show_presets { 4 } else { 3 };
 
-                // Item 0: Theme Mode
-                egui::Frame::new()
-                    .fill(theme.surface_container_low)
-                    .corner_radius(segmented_item_radius(0, group1_len, 24, 6))
-                    .inner_margin(Margin::symmetric(16, 14))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            setting_icon_badge(
-                                ui,
-                                Icon::Palette,
-                                theme.primary_container,
-                                theme.on_primary_container,
-                            );
-                            ui.add_space(4.0);
-                            bold_label(ui, state.t("深浅色主题", "Theme Mode"), 15.0, theme.on_surface);
-                        });
-                        ui.add_space(10.0);
-                        if let Some(mode) = connected_button_group(
-                            ui,
-                            "settings_theme_mode",
-                            &[
-                                (ThemeMode::System, state.t("跟随系统", "System")),
-                                (ThemeMode::Light, state.t("浅色", "Light")),
-                                (ThemeMode::Dark, state.t("深色", "Dark")),
-                            ],
-                            state.settings.theme_mode,
-                            theme,
-                        ) {
-                            state.set_theme_mode(mode);
-                        }
-                    });
-
-                // Item 1: Dynamic Color Source (Wallpaper Monet by default, Artwork, or Preset)
-                egui::Frame::new()
-                    .fill(theme.surface_container_low)
-                    .corner_radius(segmented_item_radius(1, group1_len, 24, 6))
-                    .inner_margin(Margin::symmetric(16, 14))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            setting_icon_badge(
-                                ui,
-                                Icon::Sparkles,
-                                theme.tertiary_container,
-                                theme.on_tertiary_container,
-                            );
-                            ui.add_space(4.0);
-                            bold_label(
-                                ui,
-                                state.t("动态取色来源", "Dynamic Color Source"),
-                                14.8,
-                                theme.on_surface,
-                            );
-                        });
-                        ui.add_space(10.0);
-                        if let Some(src) = connected_button_group(
-                            ui,
-                            "settings_color_source",
-                            &[
-                                (ThemeColorSource::Wallpaper, state.t("壁纸取色", "Wallpaper")),
-                                (ThemeColorSource::Artwork, state.t("专辑封面", "Artwork")),
-                                (ThemeColorSource::Preset, state.t("预设色阶", "Preset")),
-                            ],
-                            state.settings.color_source,
-                            theme,
-                        ) {
-                            state.set_color_source(src);
-                        }
-                    });
-
-                // Item 2 (Conditional): Preset MD3 Color Swatches — only shown when "预设色阶" is active
-                let preset_reveal = animate_spring_from(
-                    ui.ctx(),
-                    egui::Id::unique("settings_preset_reveal"),
-                    if show_presets { 1.0 } else { 0.0 },
-                    if show_presets { 1.0 } else { 0.0 },
-                    SpringSpec::FAST_SPATIAL,
-                )
-                .clamp(0.0, 1.0);
-                if show_presets {
+                    // Item 0: Theme Mode
                     egui::Frame::new()
                         .fill(theme.surface_container_low)
-                        .corner_radius(segmented_item_radius(2, 4, 24, 6))
+                        .corner_radius(segmented_item_radius(0, group1_len, 24, 6))
                         .inner_margin(Margin::symmetric(16, 14))
                         .show(ui, |ui| {
-                            ui.multiply_opacity(preset_reveal.max(0.15));
                             ui.set_width(ui.available_width());
-                            let cur_seed_name = if state.is_zh() {
-                                state.settings.color_seed.label_zh()
-                            } else {
-                                state.settings.color_seed.label_en()
-                            };
                             ui.horizontal(|ui| {
+                                setting_icon_badge(
+                                    ui,
+                                    Icon::Palette,
+                                    theme.primary_container,
+                                    theme.on_primary_container,
+                                );
+                                ui.add_space(4.0);
                                 bold_label(
                                     ui,
-                                    state.t("预设主题色阶", "Preset Color Seed"),
+                                    state.t("深浅色主题", "Theme Mode"),
+                                    15.0,
+                                    theme.on_surface,
+                                );
+                            });
+                            ui.add_space(10.0);
+                            if let Some(mode) = connected_button_group(
+                                ui,
+                                "settings_theme_mode",
+                                &[
+                                    (ThemeMode::System, state.t("跟随系统", "System")),
+                                    (ThemeMode::Light, state.t("浅色", "Light")),
+                                    (ThemeMode::Dark, state.t("深色", "Dark")),
+                                ],
+                                state.settings.theme_mode,
+                                theme,
+                            ) {
+                                state.set_theme_mode(mode);
+                            }
+                        });
+
+                    // Item 1: Dynamic Color Source (Wallpaper Monet by default, Artwork, or Preset)
+                    egui::Frame::new()
+                        .fill(theme.surface_container_low)
+                        .corner_radius(segmented_item_radius(1, group1_len, 24, 6))
+                        .inner_margin(Margin::symmetric(16, 14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                setting_icon_badge(
+                                    ui,
+                                    Icon::Sparkles,
+                                    theme.tertiary_container,
+                                    theme.on_tertiary_container,
+                                );
+                                ui.add_space(4.0);
+                                bold_label(
+                                    ui,
+                                    state.t("动态取色来源", "Dynamic Color Source"),
                                     14.8,
                                     theme.on_surface,
                                 );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    bold_label(ui, cur_seed_name, 12.5, theme.primary);
-                                });
                             });
                             ui.add_space(10.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 12.0;
-                                for seed in Md3ColorSeed::ALL {
-                                    let [r, g, b] = seed.seed_rgb();
-                                    let col = Color32::from_rgb(r, g, b);
-                                    let selected = state.settings.color_seed == seed;
-                                    let (sr, resp) =
-                                        ui.allocate_exact_size(vec2(42.0, 42.0), Sense::click());
-                                    if selected {
-                                        ui.painter().circle_stroke(
-                                            sr.center(),
-                                            21.0,
-                                            Stroke::new(2.4, col),
-                                        );
-                                    }
-                                    ui.painter().circle_filled(sr.center(), 16.5, col);
-                                    if selected {
-                                        paint_icon(
-                                            ui.painter(),
-                                            sr.center(),
-                                            15.0,
-                                            Icon::Check,
-                                            Color32::WHITE,
-                                        );
-                                    }
-                                    if resp.clicked() {
-                                        state.set_color_seed(seed);
-                                    }
-                                }
-                            });
-                        });
-                }
-
-                // Final Item in Group 1: Language
-                egui::Frame::new()
-                    .fill(theme.surface_container_low)
-                    .corner_radius(segmented_item_radius(
-                        if show_presets { 3 } else { 2 },
-                        group1_len,
-                        24,
-                        6,
-                    ))
-                    .inner_margin(Margin::symmetric(16, 14))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            setting_icon_badge(
+                            if let Some(src) = connected_button_group(
                                 ui,
-                                Icon::Globe,
-                                theme.secondary_container,
-                                theme.on_secondary_container,
-                            );
-                            ui.add_space(4.0);
-                            bold_label(ui, state.t("界面语言", "App Language"), 14.8, theme.on_surface);
+                                "settings_color_source",
+                                &[
+                                    (
+                                        ThemeColorSource::Wallpaper,
+                                        state.t("壁纸取色", "Wallpaper"),
+                                    ),
+                                    (ThemeColorSource::Artwork, state.t("专辑封面", "Artwork")),
+                                    (ThemeColorSource::Preset, state.t("预设色阶", "Preset")),
+                                ],
+                                state.settings.color_source,
+                                theme,
+                            ) {
+                                state.set_color_source(src);
+                            }
                         });
-                        ui.add_space(10.0);
-                        if let Some(opt) = connected_button_group(
-                            ui,
-                            "settings_lang",
-                            &[
-                                (AppLanguageOption::System, state.t("跟随系统", "Auto")),
-                                (AppLanguageOption::Chinese, "中文"),
-                                (AppLanguageOption::English, "English"),
-                            ],
-                            state.language_option,
-                            theme,
-                        ) {
-                            state.set_language(opt);
-                        }
-                    });
 
-                ui.spacing_mut().item_spacing.y = 10.0;
-                ui.add_space(16.0);
+                    // Item 2 (Conditional): Preset MD3 Color Swatches — only shown when "预设色阶" is active
+                    let preset_reveal = animate_spring_from(
+                        ui.ctx(),
+                        egui::Id::unique("settings_preset_reveal"),
+                        if show_presets { 1.0 } else { 0.0 },
+                        if show_presets { 1.0 } else { 0.0 },
+                        SpringSpec::FAST_SPATIAL,
+                    )
+                    .clamp(0.0, 1.0);
+                    if show_presets {
+                        egui::Frame::new()
+                            .fill(theme.surface_container_low)
+                            .corner_radius(segmented_item_radius(2, 4, 24, 6))
+                            .inner_margin(Margin::symmetric(16, 14))
+                            .show(ui, |ui| {
+                                ui.multiply_opacity(preset_reveal.max(0.15));
+                                ui.set_width(ui.available_width());
+                                let cur_seed_name = if state.is_zh() {
+                                    state.settings.color_seed.label_zh()
+                                } else {
+                                    state.settings.color_seed.label_en()
+                                };
+                                ui.horizontal(|ui| {
+                                    bold_label(
+                                        ui,
+                                        state.t("预设主题色阶", "Preset Color Seed"),
+                                        14.8,
+                                        theme.on_surface,
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        bold_label(ui, cur_seed_name, 12.5, theme.primary);
+                                    });
+                                });
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 12.0;
+                                    for seed in Md3ColorSeed::ALL {
+                                        let [r, g, b] = seed.seed_rgb();
+                                        let col = Color32::from_rgb(r, g, b);
+                                        let selected = state.settings.color_seed == seed;
+                                        let (sr, resp) = ui
+                                            .allocate_exact_size(vec2(42.0, 42.0), Sense::click());
+                                        if selected {
+                                            ui.painter().circle_stroke(
+                                                sr.center(),
+                                                21.0,
+                                                Stroke::new(2.4, col),
+                                            );
+                                        }
+                                        ui.painter().circle_filled(sr.center(), 16.5, col);
+                                        if selected {
+                                            paint_icon(
+                                                ui.painter(),
+                                                sr.center(),
+                                                15.0,
+                                                Icon::Check,
+                                                Color32::WHITE,
+                                            );
+                                        }
+                                        if resp.clicked() {
+                                            state.set_color_seed(seed);
+                                        }
+                                    }
+                                });
+                            });
+                    }
 
-                // ===== Group 2: Playback & Audio =====
-                group_label(ui, state.t("播放与音频", "Playback & Audio"), theme);
-                ui.add_space(6.0);
-                ui.spacing_mut().item_spacing.y = 3.0;
+                    // Final Item in Group 1: Language
+                    egui::Frame::new()
+                        .fill(theme.surface_container_low)
+                        .corner_radius(segmented_item_radius(
+                            if show_presets { 3 } else { 2 },
+                            group1_len,
+                            24,
+                            6,
+                        ))
+                        .inner_margin(Margin::symmetric(16, 14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                setting_icon_badge(
+                                    ui,
+                                    Icon::Globe,
+                                    theme.secondary_container,
+                                    theme.on_secondary_container,
+                                );
+                                ui.add_space(4.0);
+                                bold_label(
+                                    ui,
+                                    state.t("界面语言", "App Language"),
+                                    14.8,
+                                    theme.on_surface,
+                                );
+                            });
+                            ui.add_space(10.0);
+                            if let Some(opt) = connected_button_group(
+                                ui,
+                                "settings_lang",
+                                &[
+                                    (AppLanguageOption::System, state.t("跟随系统", "Auto")),
+                                    (AppLanguageOption::Chinese, "中文"),
+                                    (AppLanguageOption::English, "English"),
+                                ],
+                                state.language_option,
+                                theme,
+                            ) {
+                                state.set_language(opt);
+                            }
+                        });
 
-                let lbl_noisy = state
-                    .t("拔出耳机自动暂停", "Pause on Audio Noisy")
-                    .to_string();
-                let desc_noisy = state
-                    .t("蓝牙断开或拔出有线耳机时暂停", "Pause when headset disconnects")
-                    .to_string();
-                segmented_toggle_row(
-                    ui,
-                    0,
-                    4,
-                    Icon::Headphones,
-                    theme.primary_container,
-                    theme.on_primary_container,
-                    &lbl_noisy,
-                    &desc_noisy,
-                    &mut state.settings.pause_on_noisy,
-                    theme,
-                    &mut state.state_dirty,
-                );
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.add_space(16.0);
 
-                let lbl_focus = state
-                    .t("遵循系统音频焦点", "Handle System Audio Focus")
-                    .to_string();
-                let desc_focus = state
-                    .t("与其他媒体应用协调暂停与恢复", "Coordinate with other media apps")
-                    .to_string();
-                segmented_toggle_row(
-                    ui,
-                    1,
-                    4,
-                    Icon::MusicNote,
-                    theme.secondary_container,
-                    theme.on_secondary_container,
-                    &lbl_focus,
-                    &desc_focus,
-                    &mut state.settings.handle_audio_focus,
-                    theme,
-                    &mut state.state_dirty,
-                );
+                    // ===== Group 2: Playback & Audio =====
+                    group_label(ui, state.t("播放与音频", "Playback & Audio"), theme);
+                    ui.add_space(6.0);
+                    ui.spacing_mut().item_spacing.y = 3.0;
 
-                let lbl_preview = state
-                    .t("封面页实时歌词预览", "Cover Lyric Preview")
-                    .to_string();
-                let desc_preview = state
-                    .t("在全屏播放页标题下方展示歌词", "Show active lyric on Cover page")
-                    .to_string();
-                segmented_toggle_row(
-                    ui,
-                    2,
-                    4,
-                    Icon::Lyrics,
-                    theme.tertiary_container,
-                    theme.on_tertiary_container,
-                    &lbl_preview,
-                    &desc_preview,
-                    &mut state.settings.lyrics_settings.show_cover_preview_lyric,
-                    theme,
-                    &mut state.state_dirty,
-                );
+                    let lbl_noisy = state
+                        .t("拔出耳机自动暂停", "Pause on Audio Noisy")
+                        .to_string();
+                    let desc_noisy = state
+                        .t(
+                            "蓝牙断开或拔出有线耳机时暂停",
+                            "Pause when headset disconnects",
+                        )
+                        .to_string();
+                    segmented_toggle_row(
+                        ui,
+                        0,
+                        5,
+                        Icon::Headphones,
+                        theme.primary_container,
+                        theme.on_primary_container,
+                        &lbl_noisy,
+                        &desc_noisy,
+                        &mut state.settings.pause_on_noisy,
+                        theme,
+                        &mut state.state_dirty,
+                    );
 
-                egui::Frame::new()
-                    .fill(theme.surface_container_low)
-                    .corner_radius(segmented_item_radius(3, 4, 24, 6))
-                    .inner_margin(Margin::symmetric(16, 14))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        bold_label(
-                            ui,
-                            state.t("在线音质偏好", "Online Audio Quality"),
-                            14.8,
-                            theme.on_surface,
-                        );
-                        ui.add_space(10.0);
-                        if let Some(q) = connected_button_group(
-                            ui,
-                            "settings_quality",
-                            &[
-                                (NeteaseQuality::Standard, state.t("标准", "128k")),
-                                (NeteaseQuality::Exhigh, state.t("极高", "320k")),
-                                (NeteaseQuality::Lossless, state.t("无损", "FLAC")),
-                                (NeteaseQuality::Hires, "Hi-Res"),
-                            ],
-                            state.settings.netease_quality,
-                            theme,
-                        ) {
-                            state.set_netease_quality(q);
-                        }
-                    });
+                    let lbl_focus = state
+                        .t("遵循系统音频焦点", "Handle System Audio Focus")
+                        .to_string();
+                    let desc_focus = state
+                        .t(
+                            "与其他媒体应用协调暂停与恢复",
+                            "Coordinate with other media apps",
+                        )
+                        .to_string();
+                    segmented_toggle_row(
+                        ui,
+                        1,
+                        5,
+                        Icon::MusicNote,
+                        theme.secondary_container,
+                        theme.on_secondary_container,
+                        &lbl_focus,
+                        &desc_focus,
+                        &mut state.settings.handle_audio_focus,
+                        theme,
+                        &mut state.state_dirty,
+                    );
 
-                ui.spacing_mut().item_spacing.y = 10.0;
-                ui.add_space(16.0);
+                    let lbl_seamless = state
+                        .t("无缝过渡与 DJ 混音", "Seamless DJ Transitions")
+                        .to_string();
+                    let desc_seamless = state
+                        .t(
+                            "提前分析节拍并在歌曲之间平滑混音",
+                            "Analyze beats and mix tracks smoothly",
+                        )
+                        .to_string();
+                    if segmented_toggle_row(
+                        ui,
+                        2,
+                        5,
+                        Icon::MusicNote,
+                        theme.tertiary_container,
+                        theme.on_tertiary_container,
+                        &lbl_seamless,
+                        &desc_seamless,
+                        &mut state.settings.seamless_transition,
+                        theme,
+                        &mut state.state_dirty,
+                    ) {
+                        state
+                            .engine
+                            .set_seamless_transition(state.settings.seamless_transition);
+                    }
 
-                // ===== Group 3: Tools & About =====
-                group_label(ui, state.t("更多", "More"), theme);
-                ui.add_space(6.0);
-                ui.spacing_mut().item_spacing.y = 3.0;
-                if segmented_icon_nav_row(
-                    ui,
-                    0,
-                    4,
-                    Icon::Sliders,
-                    theme.tertiary_container,
-                    theme.on_tertiary_container,
-                    state.t("Breeze 端侧实时人声分轨", "Breeze Live Stem Separation"),
-                    theme,
-                ) {
-                    state.show_stem_mixer_sheet = true;
-                }
-                if segmented_icon_nav_row(
-                    ui,
-                    1,
-                    4,
-                    Icon::Cloud,
-                    theme.secondary_container,
-                    theme.on_secondary_container,
-                    state.t("扩展音源管理", "Online Sources"),
-                    theme,
-                ) {
-                    state.navigate(Route::OnlineSources);
-                }
-                if segmented_icon_nav_row(
-                    ui,
-                    2,
-                    4,
-                    Icon::Info,
-                    theme.primary_container,
-                    theme.on_primary_container,
-                    state.t("关于 Busic", "About Busic"),
-                    theme,
-                ) {
-                    state.navigate(Route::About);
-                }
-                if segmented_icon_nav_row(
-                    ui,
-                    3,
-                    4,
-                    Icon::Copy,
-                    theme.surface_container_high,
-                    theme.on_surface_variant,
-                    state.t("开源许可", "Open-Source Licenses"),
-                    theme,
-                ) {
-                    state.navigate(Route::OpenSourceLicenses);
-                }
-                ui.spacing_mut().item_spacing.y = 10.0;
+                    let lbl_preview = state
+                        .t("封面页实时歌词预览", "Cover Lyric Preview")
+                        .to_string();
+                    let desc_preview = state
+                        .t(
+                            "在全屏播放页标题下方展示歌词",
+                            "Show active lyric on Cover page",
+                        )
+                        .to_string();
+                    segmented_toggle_row(
+                        ui,
+                        3,
+                        5,
+                        Icon::Lyrics,
+                        theme.tertiary_container,
+                        theme.on_tertiary_container,
+                        &lbl_preview,
+                        &desc_preview,
+                        &mut state.settings.lyrics_settings.show_cover_preview_lyric,
+                        theme,
+                        &mut state.state_dirty,
+                    );
 
-                ui.add_space(bottom_pad);
-            });
+                    egui::Frame::new()
+                        .fill(theme.surface_container_low)
+                        .corner_radius(segmented_item_radius(4, 5, 24, 6))
+                        .inner_margin(Margin::symmetric(16, 14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            bold_label(
+                                ui,
+                                state.t("在线音质偏好", "Online Audio Quality"),
+                                14.8,
+                                theme.on_surface,
+                            );
+                            ui.add_space(10.0);
+                            if let Some(q) = connected_button_group(
+                                ui,
+                                "settings_quality",
+                                &[
+                                    (NeteaseQuality::Standard, state.t("标准", "128k")),
+                                    (NeteaseQuality::Exhigh, state.t("极高", "320k")),
+                                    (NeteaseQuality::Lossless, state.t("无损", "FLAC")),
+                                    (NeteaseQuality::Hires, "Hi-Res"),
+                                ],
+                                state.settings.netease_quality,
+                                theme,
+                            ) {
+                                state.set_netease_quality(q);
+                            }
+                        });
+
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.add_space(16.0);
+
+                    // ===== Group 3: Tools & About =====
+                    group_label(ui, state.t("更多", "More"), theme);
+                    ui.add_space(6.0);
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    if segmented_icon_nav_row(
+                        ui,
+                        0,
+                        4,
+                        Icon::Sliders,
+                        theme.tertiary_container,
+                        theme.on_tertiary_container,
+                        state.t("Breeze 端侧实时人声分轨", "Breeze Live Stem Separation"),
+                        theme,
+                    ) {
+                        state.show_stem_mixer_sheet = true;
+                    }
+                    if segmented_icon_nav_row(
+                        ui,
+                        1,
+                        4,
+                        Icon::Cloud,
+                        theme.secondary_container,
+                        theme.on_secondary_container,
+                        state.t("扩展音源管理", "Online Sources"),
+                        theme,
+                    ) {
+                        state.navigate(Route::OnlineSources);
+                    }
+                    if segmented_icon_nav_row(
+                        ui,
+                        2,
+                        4,
+                        Icon::Info,
+                        theme.primary_container,
+                        theme.on_primary_container,
+                        state.t("关于 Busic", "About Busic"),
+                        theme,
+                    ) {
+                        state.navigate(Route::About);
+                    }
+                    if segmented_icon_nav_row(
+                        ui,
+                        3,
+                        4,
+                        Icon::Copy,
+                        theme.surface_container_high,
+                        theme.on_surface_variant,
+                        state.t("开源许可", "Open-Source Licenses"),
+                        theme,
+                    ) {
+                        state.navigate(Route::OpenSourceLicenses);
+                    }
+                    ui.spacing_mut().item_spacing.y = 10.0;
+
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -2028,7 +2137,8 @@ fn segmented_toggle_row(
     value: &mut bool,
     theme: &BusicTheme,
     dirty: &mut bool,
-) {
+) -> bool {
+    let mut changed = false;
     egui::Frame::new()
         .fill(theme.surface_container_low)
         .corner_radius(segmented_item_radius(index, len, 24, 6))
@@ -2052,10 +2162,12 @@ fn segmented_toggle_row(
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if toggle_switch(ui, value, theme).changed() {
                         *dirty = true;
+                        changed = true;
                     }
                 });
             });
         });
+    changed
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2077,10 +2189,8 @@ fn segmented_icon_nav_row(
     };
     ui.painter()
         .rect_filled(rect, segmented_item_radius(index, len, 24, 6), bg);
-    let badge_rect = Rect::from_center_size(
-        pos2(rect.left() + 34.0, rect.center().y),
-        vec2(36.0, 36.0),
-    );
+    let badge_rect =
+        Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), vec2(36.0, 36.0));
     ui.painter()
         .rect_filled(badge_rect, CornerRadius::same(12), badge_bg);
     paint_icon(ui.painter(), badge_rect.center(), 17.0, icon, badge_fg);
@@ -2156,10 +2266,8 @@ fn segmented_icon_detail_row(
     };
     ui.painter()
         .rect_filled(rect, segmented_item_radius(index, len, 24, 6), bg);
-    let badge_rect = Rect::from_center_size(
-        pos2(rect.left() + 34.0, rect.center().y),
-        vec2(36.0, 36.0),
-    );
+    let badge_rect =
+        Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), vec2(36.0, 36.0));
     ui.painter()
         .rect_filled(badge_rect, CornerRadius::same(12), badge_bg);
     paint_icon(ui.painter(), badge_rect.center(), 17.0, icon, badge_fg);
@@ -2203,96 +2311,107 @@ pub fn show_about(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
             bottom: 0,
         })
         .show(ui, |ui| {
-            if top_bar(ui, state.t("关于 Busic", "About Busic"), theme, true, |_| {}) {
+            if top_bar(
+                ui,
+                state.t("关于 Busic", "About Busic"),
+                theme,
+                true,
+                |_| {},
+            ) {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(18.0);
-                tonal_card_frame(theme.primary_container, 28).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.vertical_centered(|ui| {
-                        let (badge, _) = ui.allocate_exact_size(vec2(80.0, 80.0), Sense::hover());
-                        paint_scallop(
-                            ui.painter(),
-                            badge.center(),
-                            37.0,
-                            32.0,
-                            8,
-                            0.0,
-                            theme.primary,
-                        );
-                        paint_icon(
-                            ui.painter(),
-                            badge.center(),
-                            30.0,
-                            Icon::MusicNote,
-                            theme.on_primary,
-                        );
-                        ui.add_space(12.0);
-                        bold_label(
-                            ui,
-                            concat!(
-                                "Busic ",
-                                env!("CARGO_PKG_VERSION_MAJOR"),
-                                ".",
-                                env!("CARGO_PKG_VERSION_MINOR"),
-                            ),
-                            24.0,
-                            theme.on_primary_container,
-                        );
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(state.t("由 Rust 驱动", "Powered by Rust"))
-                                .size(13.5)
-                                .color(theme.on_primary_container.gamma_multiply(0.84)),
-                        );
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(18.0);
+                    tonal_card_frame(theme.primary_container, 28).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.vertical_centered(|ui| {
+                            let (badge, _) =
+                                ui.allocate_exact_size(vec2(80.0, 80.0), Sense::hover());
+                            paint_scallop(
+                                ui.painter(),
+                                badge.center(),
+                                37.0,
+                                32.0,
+                                8,
+                                0.0,
+                                theme.primary,
+                            );
+                            paint_icon(
+                                ui.painter(),
+                                badge.center(),
+                                30.0,
+                                Icon::MusicNote,
+                                theme.on_primary,
+                            );
+                            ui.add_space(12.0);
+                            bold_label(
+                                ui,
+                                concat!(
+                                    "Busic ",
+                                    env!("CARGO_PKG_VERSION_MAJOR"),
+                                    ".",
+                                    env!("CARGO_PKG_VERSION_MINOR"),
+                                ),
+                                24.0,
+                                theme.on_primary_container,
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                RichText::new(state.t("由 Rust 驱动", "Powered by Rust"))
+                                    .size(13.5)
+                                    .color(theme.on_primary_container.gamma_multiply(0.84)),
+                            );
+                        });
                     });
+                    ui.add_space(14.0);
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    if segmented_icon_detail_row(
+                        ui,
+                        0,
+                        3,
+                        Icon::Person,
+                        theme.primary_container,
+                        theme.on_primary_container,
+                        state.t("维护者", "Maintainer"),
+                        "binbin323",
+                        theme.on_surface_variant,
+                        theme,
+                    ) {
+                        let _ = state.platform.open_url("https://github.com/binbin323");
+                    }
+                    if segmented_icon_detail_row(
+                        ui,
+                        1,
+                        3,
+                        Icon::Globe,
+                        theme.tertiary_container,
+                        theme.on_tertiary_container,
+                        state.t("项目仓库", "Repository"),
+                        "https://github.com/binbin323/Busic",
+                        theme.primary,
+                        theme,
+                    ) {
+                        let _ = state
+                            .platform
+                            .open_url("https://github.com/binbin323/Busic");
+                    }
+                    if segmented_icon_nav_row(
+                        ui,
+                        2,
+                        3,
+                        Icon::Copy,
+                        theme.secondary_container,
+                        theme.on_secondary_container,
+                        state.t("查看开源组件许可", "View Open-Source Licenses"),
+                        theme,
+                    ) {
+                        state.navigate(Route::OpenSourceLicenses);
+                    }
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.add_space(bottom_pad);
                 });
-                ui.add_space(14.0);
-                ui.spacing_mut().item_spacing.y = 3.0;
-                if segmented_icon_detail_row(
-                    ui,
-                    0,
-                    3,
-                    Icon::Person,
-                    theme.primary_container,
-                    theme.on_primary_container,
-                    state.t("维护者", "Maintainer"),
-                    "binbin323",
-                    theme.on_surface_variant,
-                    theme,
-                ) {
-                    let _ = state.platform.open_url("https://github.com/binbin323");
-                }
-                if segmented_icon_detail_row(
-                    ui,
-                    1,
-                    3,
-                    Icon::Globe,
-                    theme.tertiary_container,
-                    theme.on_tertiary_container,
-                    state.t("项目仓库", "Repository"),
-                    "https://github.com/binbin323/Busic",
-                    theme.primary,
-                    theme,
-                ) {
-                    let _ = state.platform.open_url("https://github.com/binbin323/Busic");
-                }
-                if segmented_icon_nav_row(
-                    ui,
-                    2,
-                    3,
-                    Icon::Copy,
-                    theme.secondary_container,
-                    theme.on_secondary_container,
-                    state.t("查看开源组件许可", "View Open-Source Licenses"),
-                    theme,
-                ) {
-                    state.navigate(Route::OpenSourceLicenses);
-                }
-                ui.spacing_mut().item_spacing.y = 10.0;
-                ui.add_space(bottom_pad);
-            });
         });
 }
 
@@ -2306,37 +2425,45 @@ pub fn show_open_source_licenses(ui: &mut Ui, state: &mut BusicState, theme: &Bu
             bottom: 0,
         })
         .show(ui, |ui| {
-            if top_bar(ui, state.t("开源许可", "Open-Source Licenses"), theme, true, |_| {}) {
+            if top_bar(
+                ui,
+                state.t("开源许可", "Open-Source Licenses"),
+                theme,
+                true,
+                |_| {},
+            ) {
                 state.go_back();
             }
-            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(12.0);
-                let total = OpenSourceComponent::ALL.len();
-                ui.spacing_mut().item_spacing.y = 3.0;
-                for (idx, c) in OpenSourceComponent::ALL.iter().enumerate() {
-                    egui::Frame::new()
-                        .fill(theme.surface_container_low)
-                        .corner_radius(segmented_item_radius(idx, total, 22, 6))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                bold_label(ui, c.display_name(), 15.0, theme.on_surface);
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    bold_label(ui, c.license_name(), 12.0, theme.primary);
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(12.0);
+                    let total = OpenSourceComponent::ALL.len();
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for (idx, c) in OpenSourceComponent::ALL.iter().enumerate() {
+                        egui::Frame::new()
+                            .fill(theme.surface_container_low)
+                            .corner_radius(segmented_item_radius(idx, total, 22, 6))
+                            .inner_margin(Margin::same(14))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    bold_label(ui, c.display_name(), 15.0, theme.on_surface);
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        bold_label(ui, c.license_name(), 12.0, theme.primary);
+                                    });
                                 });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(c.license_text())
+                                        .size(11.8)
+                                        .color(theme.on_surface_variant),
+                                );
                             });
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(c.license_text())
-                                    .size(11.8)
-                                    .color(theme.on_surface_variant),
-                            );
-                        });
-                }
-                ui.spacing_mut().item_spacing.y = 10.0;
-                ui.add_space(bottom_pad);
-            });
+                    }
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.add_space(bottom_pad);
+                });
         });
 }
 
@@ -2360,10 +2487,8 @@ pub fn show_queue_sheet(ctx: &egui::Context, state: &mut BusicState, theme: &Bus
                 ui.spacing_mut().item_spacing.y = 3.0;
                 for (idx, track) in queue.iter().enumerate() {
                     let is_cur = cur_idx == Some(idx);
-                    let (rect, resp) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), 58.0),
-                        Sense::click(),
-                    );
+                    let (rect, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
                     let bg = if is_cur {
                         theme.secondary_container
                     } else {
@@ -2463,7 +2588,10 @@ pub fn show_sleep_timer_sheet(ctx: &egui::Context, state: &mut BusicState, theme
                 (SleepTimerOption::Min30, state.t("30 分钟", "30 min")),
                 (SleepTimerOption::Min45, state.t("45 分钟", "45 min")),
                 (SleepTimerOption::Min60, state.t("60 分钟", "60 min")),
-                (SleepTimerOption::AfterTrack, state.t("播完本曲", "After Track")),
+                (
+                    SleepTimerOption::AfterTrack,
+                    state.t("播完本曲", "After Track"),
+                ),
             ];
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -2516,7 +2644,11 @@ pub fn show_track_action_sheet(ctx: &egui::Context, state: &mut BusicState, them
                 theme,
             ) {
                 state.engine.play_next_in_queue(track.clone());
-                state.show_toast(state.t("已加入下一首播放", "Queued to play next").to_string());
+                state.show_toast(
+                    state
+                        .t("已加入下一首播放", "Queued to play next")
+                        .to_string(),
+                );
                 state.track_action_target = None;
             }
             if segmented_icon_nav_row(
@@ -2575,11 +2707,7 @@ pub fn show_track_action_sheet(ctx: &egui::Context, state: &mut BusicState, them
     }
 }
 
-pub fn show_add_to_playlist_sheet(
-    ctx: &egui::Context,
-    state: &mut BusicState,
-    theme: &BusicTheme,
-) {
+pub fn show_add_to_playlist_sheet(ctx: &egui::Context, state: &mut BusicState, theme: &BusicTheme) {
     let Some(track) = state.add_to_playlist_target.clone() else {
         return;
     };
@@ -2654,13 +2782,14 @@ pub fn show_create_playlist_dialog(
         0.0
     };
     let safe_top = screen.top() + state.insets.top.max(24.0) + 14.0;
-    let safe_bottom = (screen.bottom() - eff_ime_lift.max(state.insets.bottom) - 14.0)
-        .max(safe_top + 180.0);
+    let safe_bottom =
+        (screen.bottom() - eff_ime_lift.max(state.insets.bottom) - 14.0).max(safe_top + 180.0);
     let last_h = ctx.data(|d| d.get_temp::<f32>(height_id).unwrap_or(246.0));
     let avail_h = (safe_bottom - safe_top).max(160.0);
     let center_ratio = if eff_ime_lift > 1.0 { 0.50 } else { 0.44 };
     let desired_cy = safe_top + avail_h * center_ratio;
-    let target_y = (desired_cy - last_h * 0.5).clamp(safe_top, (safe_bottom - last_h).max(safe_top));
+    let target_y =
+        (desired_cy - last_h * 0.5).clamp(safe_top, (safe_bottom - last_h).max(safe_top));
 
     if state.create_playlist_needs_autofocus {
         set_spring_state(ctx, enter_id, 0.0, 0.0);
@@ -2717,7 +2846,9 @@ pub fn show_create_playlist_dialog(
             .t("自由整理本地与收藏曲目", "Organize local & favorite tracks")
             .to_string()
     };
-    let hint = state.t("给歌单起个名字…", "Name your playlist…").to_string();
+    let hint = state
+        .t("给歌单起个名字…", "Name your playlist…")
+        .to_string();
     let cancel_lbl = state.t("取消", "Cancel").to_string();
     let create_lbl = if pending_track_title.is_some() {
         state.t("创建并添加", "Create & Add").to_string()
@@ -2735,7 +2866,10 @@ pub fn show_create_playlist_dialog(
 
     let card_resp = egui::Area::new(card_id)
         .order(egui::Order::Foreground)
-        .fixed_pos(pos2(card_x, (card_y + enter_dy).min((safe_bottom - last_h).max(safe_top))))
+        .fixed_pos(pos2(
+            card_x,
+            (card_y + enter_dy).min((safe_bottom - last_h).max(safe_top)),
+        ))
         .constrain(false)
         .show(ctx, |ui| {
             ui.set_width(card_w);
@@ -2784,9 +2918,14 @@ pub fn show_create_playlist_dialog(
                     let plus_badge_c = pos2(badge_c.x + 15.0, badge_c.y + 15.0);
                     ui.painter()
                         .circle_filled(plus_badge_c, 8.5, theme.surface_container_low);
-                    ui.painter()
-                        .circle_filled(plus_badge_c, 7.0, theme.primary);
-                    paint_icon(ui.painter(), plus_badge_c, 8.5, Icon::Plus, theme.on_primary);
+                    ui.painter().circle_filled(plus_badge_c, 7.0, theme.primary);
+                    paint_icon(
+                        ui.painter(),
+                        plus_badge_c,
+                        8.5,
+                        Icon::Plus,
+                        theme.on_primary,
+                    );
 
                     let close_r = Rect::from_center_size(
                         pos2(hdr_r.right() - 16.0, hdr_r.center().y),
@@ -2965,8 +3104,7 @@ pub fn show_create_playlist_dialog(
                                 SpringSpec::FAST_SPATIAL,
                             );
                             let cdraw = Rect::from_center_size(cr.center(), cr.size() * csc);
-                            ui.painter()
-                                .rect_filled(cdraw, CornerRadius::same(13), bg);
+                            ui.painter().rect_filled(cdraw, CornerRadius::same(13), bg);
                             paint_medium_text(
                                 ui.painter(),
                                 cdraw.center(),
@@ -3131,7 +3269,9 @@ pub fn show_add_online_source_dialog(
     theme: &BusicTheme,
 ) {
     let title = state.t("添加扩展音源", "Add Online Source").to_string();
-    let name_hint = state.t("音源名称（如 我的电台）", "Source name").to_string();
+    let name_hint = state
+        .t("音源名称（如 我的电台）", "Source name")
+        .to_string();
     let direct_lbl = state.t("直链音频", "Direct").to_string();
     let add_lbl = state.t("添加并加载", "Add & Load").to_string();
     let dismissed = modal_bottom_sheet(
@@ -3142,9 +3282,21 @@ pub fn show_add_online_source_dialog(
         theme,
         state.insets.bottom,
         |ui| {
-            m3e_text_field(ui, &mut state.new_source_name, &name_hint, Some(Icon::MusicNote), theme);
+            m3e_text_field(
+                ui,
+                &mut state.new_source_name,
+                &name_hint,
+                Some(Icon::MusicNote),
+                theme,
+            );
             ui.add_space(8.0);
-            m3e_text_field(ui, &mut state.new_source_url, "https://...", Some(Icon::Cloud), theme);
+            m3e_text_field(
+                ui,
+                &mut state.new_source_url,
+                "https://...",
+                Some(Icon::Cloud),
+                theme,
+            );
             ui.add_space(12.0);
             if let Some(kind) = connected_button_group(
                 ui,
