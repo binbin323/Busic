@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -40,6 +41,59 @@ import java.util.concurrent.Executors
  */
 class BusicMediaService : Service() {
 
+    data class SyncPayload(
+        val trackId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val artworkPath: String,
+        val artworkUri: String,
+        val trackUri: String,
+        val isPlaying: Boolean,
+        val isBuffering: Boolean,
+        val positionMs: Long,
+        val durationMs: Long,
+        val pauseOnNoisy: Boolean,
+        val handleAudioFocus: Boolean,
+        val seq: Long
+    ) {
+        fun writeTo(intent: Intent) {
+            intent.putExtra("trackId", trackId)
+            intent.putExtra("title", title)
+            intent.putExtra("artist", artist)
+            intent.putExtra("album", album)
+            intent.putExtra("artworkPath", artworkPath)
+            intent.putExtra("artworkUri", artworkUri)
+            intent.putExtra("trackUri", trackUri)
+            intent.putExtra("isPlaying", isPlaying)
+            intent.putExtra("isBuffering", isBuffering)
+            intent.putExtra("positionMs", positionMs)
+            intent.putExtra("durationMs", durationMs)
+            intent.putExtra("pauseOnNoisy", pauseOnNoisy)
+            intent.putExtra("handleAudioFocus", handleAudioFocus)
+            intent.putExtra("seq", seq)
+        }
+
+        companion object {
+            fun fromIntent(intent: Intent): SyncPayload = SyncPayload(
+                trackId = intent.getStringExtra("trackId").orEmpty(),
+                title = intent.getStringExtra("title").orEmpty().ifEmpty { "Busic" },
+                artist = intent.getStringExtra("artist").orEmpty(),
+                album = intent.getStringExtra("album").orEmpty(),
+                artworkPath = intent.getStringExtra("artworkPath").orEmpty(),
+                artworkUri = intent.getStringExtra("artworkUri").orEmpty(),
+                trackUri = intent.getStringExtra("trackUri").orEmpty(),
+                isPlaying = intent.getBooleanExtra("isPlaying", false),
+                isBuffering = intent.getBooleanExtra("isBuffering", false),
+                positionMs = intent.getLongExtra("positionMs", 0L),
+                durationMs = intent.getLongExtra("durationMs", 0L),
+                pauseOnNoisy = intent.getBooleanExtra("pauseOnNoisy", true),
+                handleAudioFocus = intent.getBooleanExtra("handleAudioFocus", true),
+                seq = intent.getLongExtra("seq", 0L)
+            )
+        }
+    }
+
     private var mediaSession: MediaSession? = null
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -50,18 +104,25 @@ class BusicMediaService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val artworkExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
+    private var lastAppliedSeq: Long = 0L
+    private var latestTrackId: String = ""
     private var latestTitle: String = "Busic"
     private var latestArtist: String = ""
     private var latestAlbum: String = ""
     private var latestIsPlaying: Boolean = false
+    private var latestIsBuffering: Boolean = false
     private var latestPositionMs: Long = 0L
     private var latestDurationMs: Long = 0L
-    private var latestSyncElapsedMs: Long = 0L
 
     private var latestTrackArtId: String = ""
     private var latestArtworkPath: String = ""
+    private var latestLoadedArtworkPath: String = ""
+    private var latestLoadedArtworkUri: String = ""
     private var latestArtworkBitmap: Bitmap? = null
+    private var latestArtworkVersion: Long = 0L
     private var artworkGeneration: Long = 0L
+    private var lastMetadataKey: String = ""
+    private var lastNotificationKey: String = ""
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -97,6 +158,9 @@ class BusicMediaService : Service() {
             setSessionActivity(createOpenNowPlayingPendingIntent())
             isActive = true
         }
+        synchronized(syncLock) {
+            activeInstance = this
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,61 +171,66 @@ class BusicMediaService : Service() {
             ACTION_TOGGLE -> dispatchNativeAction(NATIVE_TOGGLE)
             ACTION_NEXT -> dispatchNativeAction(NATIVE_NEXT)
             ACTION_SYNC -> {
-                val title = intent.getStringExtra("title").orEmpty().ifEmpty { "Busic" }
-                val artist = intent.getStringExtra("artist").orEmpty()
-                val album = intent.getStringExtra("album").orEmpty()
-                val artworkPath = intent.getStringExtra("artworkPath").orEmpty()
-                val artworkUri = intent.getStringExtra("artworkUri").orEmpty()
-                val trackUri = intent.getStringExtra("trackUri").orEmpty()
-                val isPlaying = intent.getBooleanExtra("isPlaying", false)
-                val posMs = intent.getLongExtra("positionMs", 0L)
-                val durMs = intent.getLongExtra("durationMs", 0L)
-                pauseOnNoisy = intent.getBooleanExtra("pauseOnNoisy", true)
-                handleAudioFocus = intent.getBooleanExtra("handleAudioFocus", true)
-
-                latestTitle = title
-                latestArtist = artist
-                latestAlbum = album
-                latestIsPlaying = isPlaying
-                latestPositionMs = posMs
-                latestDurationMs = durMs
-                latestSyncElapsedMs = SystemClock.elapsedRealtime()
-
-                val trackArtId = "$artworkUri|$trackUri"
-                val trackChanged = trackArtId != latestTrackArtId
-                val pathArrived = artworkPath.isNotEmpty() && artworkPath != latestArtworkPath
-                if (trackChanged) {
-                    latestTrackArtId = trackArtId
-                    latestArtworkPath = artworkPath
-                    latestArtworkBitmap = null
-                    requestArtworkLoadAsync(artworkPath, artworkUri, trackUri)
-                } else if (latestArtworkBitmap == null && pathArrived) {
-                    latestArtworkPath = artworkPath
-                    requestArtworkLoadAsync(artworkPath, artworkUri, trackUri)
-                }
-
-                updateAudioFocusAndNoisy(isPlaying)
-                updateMediaSession(title, artist, album, isPlaying, posMs, durMs, latestArtworkBitmap)
-                val notification = buildNotification(title, artist, isPlaying, latestArtworkBitmap)
-
-                if (isPlaying || !foregroundStarted) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
-                    }
-                    foregroundStarted = true
-                } else {
-                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    nm?.notify(NOTIFICATION_ID, notification)
-                }
+                applySync(SyncPayload.fromIntent(intent), requireForeground = !foregroundStarted)
             }
         }
         return START_STICKY
+    }
+
+    private fun applySync(payload: SyncPayload, requireForeground: Boolean) {
+        if (payload.seq > 0L && payload.seq <= lastAppliedSeq) {
+            if (requireForeground && !foregroundStarted) {
+                updateNotificationIfNeeded(requireForeground = true)
+            }
+            return
+        }
+        if (payload.seq > 0L) {
+            lastAppliedSeq = payload.seq
+        }
+
+        val title = payload.title.ifEmpty { "Busic" }
+        val trackArtId = "${payload.artworkUri}|${payload.trackUri}"
+        val trackChanged = payload.trackId != latestTrackId || trackArtId != latestTrackArtId
+        val pathArrived = payload.artworkPath.isNotEmpty() && payload.artworkPath != latestArtworkPath
+
+        latestTrackId = payload.trackId
+        latestTitle = title
+        latestArtist = payload.artist
+        latestAlbum = payload.album
+        latestIsPlaying = payload.isPlaying
+        latestIsBuffering = payload.isBuffering
+        latestPositionMs = payload.positionMs
+        latestDurationMs = payload.durationMs
+        pauseOnNoisy = payload.pauseOnNoisy
+        handleAudioFocus = payload.handleAudioFocus
+
+        if (trackChanged) {
+            val sameAlbumArt = latestArtworkBitmap != null && (
+                (payload.artworkPath.isNotEmpty() && payload.artworkPath == latestLoadedArtworkPath) ||
+                    (payload.artworkUri.isNotEmpty() && payload.artworkUri == latestLoadedArtworkUri)
+                )
+            latestTrackArtId = trackArtId
+            latestArtworkPath = payload.artworkPath
+            if (!sameAlbumArt) {
+                latestArtworkBitmap = null
+                latestLoadedArtworkPath = ""
+                latestLoadedArtworkUri = ""
+                latestArtworkVersion++
+                requestArtworkLoadAsync(payload.artworkPath, payload.artworkUri, payload.trackUri)
+            }
+        } else if (latestArtworkBitmap == null && pathArrived) {
+            latestArtworkPath = payload.artworkPath
+            requestArtworkLoadAsync(payload.artworkPath, payload.artworkUri, payload.trackUri)
+        } else if (pathArrived) {
+            latestArtworkPath = payload.artworkPath
+        }
+
+        updateAudioFocusAndNoisy(payload.isPlaying)
+        // Always update metadata before playback state so system UI resets seekbars cleanly on track change,
+        // and skip redundant setMetadata/notify calls on pure seek or position updates.
+        updateMediaMetadataIfNeeded()
+        updatePlaybackState()
+        updateNotificationIfNeeded(requireForeground = requireForeground || !foregroundStarted)
     }
 
     private fun dispatchNativeAction(action: Int) {
@@ -209,28 +278,13 @@ class BusicMediaService : Service() {
                     mainHandler.post {
                         if (gen != artworkGeneration || mediaSession == null) return@post
                         latestArtworkBitmap = bmp
-                        val effectivePosMs = if (latestIsPlaying) {
-                            latestPositionMs + (SystemClock.elapsedRealtime() - latestSyncElapsedMs).coerceAtLeast(0L)
-                        } else {
-                            latestPositionMs
-                        }
-                        updateMediaSession(
-                            latestTitle,
-                            latestArtist,
-                            latestAlbum,
-                            latestIsPlaying,
-                            effectivePosMs,
-                            latestDurationMs,
-                            bmp
-                        )
-                        val notification = buildNotification(
-                            latestTitle,
-                            latestArtist,
-                            latestIsPlaying,
-                            bmp
-                        )
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                        nm?.notify(NOTIFICATION_ID, notification)
+                        latestLoadedArtworkPath = artworkPath
+                        latestLoadedArtworkUri = artworkUri
+                        latestArtworkVersion++
+                        // Update only metadata & notification here so async artwork decode never
+                        // overwrites PlaybackState with an extrapolated/stale position.
+                        updateMediaMetadataIfNeeded()
+                        updateNotificationIfNeeded(requireForeground = false)
                     }
                 }
             }
@@ -362,44 +416,88 @@ class BusicMediaService : Service() {
         return Bitmap.createScaledBitmap(bitmap, dstW, dstH, true)
     }
 
-    private fun updateMediaSession(
-        title: String,
-        artist: String,
-        album: String,
-        isPlaying: Boolean,
-        positionMs: Long,
-        durationMs: Long,
-        artwork: Bitmap?
-    ) {
+    private fun updateMediaMetadataIfNeeded() {
         val session = mediaSession ?: return
+        val artKey = if (latestArtworkBitmap != null) latestArtworkVersion else 0L
+        val key = "$latestTrackId|$latestTitle|$latestArtist|$latestAlbum|$latestDurationMs|$artKey"
+        if (key == lastMetadataKey) return
+        lastMetadataKey = key
         val meta = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
             .apply {
-                if (durationMs > 0) {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                if (latestTrackId.isNotEmpty()) {
+                    putString(MediaMetadata.METADATA_KEY_MEDIA_ID, latestTrackId)
                 }
-                if (artwork != null) {
-                    putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
-                    putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
+            }
+            .putString(MediaMetadata.METADATA_KEY_TITLE, latestTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, latestArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, latestAlbum)
+            .apply {
+                if (latestDurationMs > 0L) {
+                    putLong(MediaMetadata.METADATA_KEY_DURATION, latestDurationMs)
+                }
+                latestArtworkBitmap?.let { bmp ->
+                    putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+                    putBitmap(MediaMetadata.METADATA_KEY_ART, bmp)
                 }
             }
             .build()
         session.setMetadata(meta)
+    }
 
+    private fun updatePlaybackState() {
+        val session = mediaSession ?: return
         val actions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SEEK_TO
-        val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val state = when {
+            latestIsBuffering -> PlaybackState.STATE_BUFFERING
+            latestIsPlaying -> PlaybackState.STATE_PLAYING
+            else -> PlaybackState.STATE_PAUSED
+        }
+        val speed = if (state == PlaybackState.STATE_PLAYING) 1.0f else 0.0f
+        val posMs = if (latestDurationMs > 0L) {
+            latestPositionMs.coerceIn(0L, latestDurationMs)
+        } else {
+            latestPositionMs.coerceAtLeast(0L)
+        }
         val playbackState = PlaybackState.Builder()
             .setActions(actions)
-            .setState(state, positionMs, if (isPlaying) 1.0f else 0.0f)
+            .setState(state, posMs, speed, SystemClock.elapsedRealtime())
             .build()
         session.setPlaybackState(playbackState)
+    }
+
+    private fun updateNotificationIfNeeded(requireForeground: Boolean) {
+        val artKey = if (latestArtworkBitmap != null) latestArtworkVersion else 0L
+        val key = "$latestTrackId|$latestTitle|$latestArtist|$latestIsPlaying|$latestIsBuffering|$artKey"
+        val mustStartForeground = requireForeground && !foregroundStarted
+        if (!mustStartForeground && key == lastNotificationKey) {
+            return
+        }
+        lastNotificationKey = key
+        val notification = buildNotification(latestTitle, latestArtist, latestIsPlaying, latestArtworkBitmap)
+        if (mustStartForeground) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                foregroundStarted = true
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to promote BusicMediaService to foreground", err)
+            }
+        } else {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.notify(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun createOpenNowPlayingPendingIntent(): PendingIntent {
@@ -496,6 +594,13 @@ class BusicMediaService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        synchronized(syncLock) {
+            if (activeInstance === this) {
+                activeInstance = null
+                pendingSync = null
+                syncPosted = false
+            }
+        }
         artworkGeneration++
         artworkExecutor.shutdownNow()
         latestArtworkBitmap = null
@@ -517,7 +622,53 @@ class BusicMediaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "BusicMediaService"
         const val ACTION_SYNC = "cn.bin.busic.media.SYNC"
+
+        private val syncLock = Any()
+        @Volatile
+        private var activeInstance: BusicMediaService? = null
+        private var pendingSync: SyncPayload? = null
+        private var syncPosted: Boolean = false
+
+        /**
+         * Coalesces and dispatches a sync update directly to the running in-process service on the
+         * main thread, avoiding `startService`/`startForegroundService` calls while backgrounded.
+         */
+        fun syncIfRunning(payload: SyncPayload): Boolean {
+            val instance: BusicMediaService
+            val shouldPost: Boolean
+            synchronized(syncLock) {
+                val cur = activeInstance ?: return false
+                instance = cur
+                val existing = pendingSync
+                if (existing == null || payload.seq == 0L || payload.seq >= existing.seq) {
+                    pendingSync = payload
+                }
+                shouldPost = !syncPosted
+                if (shouldPost) {
+                    syncPosted = true
+                }
+            }
+            if (shouldPost) {
+                instance.mainHandler.post {
+                    while (true) {
+                        val next = synchronized(syncLock) {
+                            val p = pendingSync
+                            pendingSync = null
+                            if (p == null) {
+                                syncPosted = false
+                            }
+                            p
+                        } ?: break
+                        if (activeInstance === instance) {
+                            instance.applySync(next, requireForeground = false)
+                        }
+                    }
+                }
+            }
+            return true
+        }
         private const val ACTION_PREV = "cn.bin.busic.media.PREV"
         private const val ACTION_TOGGLE = "cn.bin.busic.media.TOGGLE"
         private const val ACTION_NEXT = "cn.bin.busic.media.NEXT"

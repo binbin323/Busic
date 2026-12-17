@@ -20,6 +20,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.util.Size
 import android.view.View
 import android.view.ViewGroup
@@ -655,6 +656,7 @@ class BusicActivity : GameActivity() {
     }
 
     fun syncMediaNotification(
+        trackId: String,
         title: String,
         artist: String,
         album: String,
@@ -662,31 +664,45 @@ class BusicActivity : GameActivity() {
         artworkUri: String,
         trackUri: String,
         isPlaying: Boolean,
+        isBuffering: Boolean,
         positionMs: Long,
         durationMs: Long,
         pauseOnNoisy: Boolean,
-        handleAudioFocus: Boolean
+        handleAudioFocus: Boolean,
+        seq: Long,
+        allowStartService: Boolean
     ) {
+        val payload = BusicMediaService.SyncPayload(
+            trackId = trackId,
+            title = title,
+            artist = artist,
+            album = album,
+            artworkPath = artworkPath,
+            artworkUri = artworkUri,
+            trackUri = trackUri,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            pauseOnNoisy = pauseOnNoisy,
+            handleAudioFocus = handleAudioFocus,
+            seq = seq
+        )
+        if (BusicMediaService.syncIfRunning(payload) || !allowStartService) {
+            return
+        }
         runCatching {
             val intent = Intent(this, BusicMediaService::class.java).apply {
                 action = BusicMediaService.ACTION_SYNC
-                putExtra("title", title)
-                putExtra("artist", artist)
-                putExtra("album", album)
-                putExtra("artworkPath", artworkPath)
-                putExtra("artworkUri", artworkUri)
-                putExtra("trackUri", trackUri)
-                putExtra("isPlaying", isPlaying)
-                putExtra("positionMs", positionMs)
-                putExtra("durationMs", durationMs)
-                putExtra("pauseOnNoisy", pauseOnNoisy)
-                putExtra("handleAudioFocus", handleAudioFocus)
+                payload.writeTo(this)
             }
             if (isPlaying) {
                 ContextCompat.startForegroundService(this, intent)
             } else {
                 startService(intent)
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to start BusicMediaService for sync (isPlaying=$isPlaying)", err)
         }
     }
 
@@ -699,6 +715,7 @@ class BusicActivity : GameActivity() {
     }
 
     companion object {
+        private const val TAG = "BusicActivity"
         internal const val ACTION_OPEN_NOW_PLAYING = "cn.bin.busic.action.OPEN_NOW_PLAYING"
         const val EXTRA_OPEN_NOW_PLAYING = "cn.bin.busic.EXTRA_OPEN_NOW_PLAYING"
         private const val REQ_CODE_BASE = 4100

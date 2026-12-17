@@ -98,6 +98,7 @@ pub fn drain_platform_events() -> Vec<PlatformEvent> {
 
 #[derive(Debug, Clone)]
 pub struct MediaNotificationState {
+    pub track_id: String,
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -105,10 +106,13 @@ pub struct MediaNotificationState {
     pub artwork_uri: String,
     pub track_uri: String,
     pub is_playing: bool,
+    pub is_buffering: bool,
     pub position_ms: i64,
     pub duration_ms: i64,
     pub pause_on_noisy: bool,
     pub handle_audio_focus: bool,
+    pub seq: u64,
+    pub allow_start_service: bool,
 }
 
 /// Raw 24-bit RGB (`0xRRGGBB`) Material Design 3 dynamic color tokens supplied by the OS

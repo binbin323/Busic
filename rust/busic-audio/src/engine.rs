@@ -43,6 +43,11 @@ pub type ContentOpener = Arc<dyn Fn(&str) -> Result<File, String> + Send + Sync>
 /// used by GUI frontends to immediately wake their render loop while idle/paused.
 pub type EventWaker = Arc<dyn Fn() + Send + Sync>;
 
+/// Optional callback invoked when the engine publishes a new [`PlaybackSnapshot`] along with its
+/// monotonically increasing snapshot version, enabling background media-session sync even while a
+/// GUI frontend's render loop is suspended.
+pub type SnapshotListener = Arc<dyn Fn(&PlaybackSnapshot, u64) + Send + Sync>;
+
 #[derive(Debug, Clone, Default)]
 pub struct PlaybackSnapshot {
     pub queue: Vec<AudioTrack>,
@@ -53,6 +58,8 @@ pub struct PlaybackSnapshot {
     pub play_mode: PlayMode,
     pub position_ms: i64,
     pub duration_ms: i64,
+    /// Monotonically incremented whenever playback jumps discontinuously (seek, track open/switch, restore).
+    pub seek_generation: u64,
     pub format_badge: String,
     pub error_message: Option<String>,
 }
@@ -179,6 +186,7 @@ pub struct BusicAudioEngine {
     snapshot_version: Arc<AtomicU64>,
     events: Arc<std::sync::Mutex<Receiver<EngineEvent>>>,
     event_waker: Arc<RwLock<Option<EventWaker>>>,
+    snapshot_listener: Arc<RwLock<Option<SnapshotListener>>>,
 }
 
 impl BusicAudioEngine {
@@ -201,6 +209,8 @@ impl BusicAudioEngine {
         let worker_ver = Arc::clone(&snapshot_version);
         let event_waker: Arc<RwLock<Option<EventWaker>>> = Arc::new(RwLock::new(None));
         let worker_waker = Arc::clone(&event_waker);
+        let snapshot_listener: Arc<RwLock<Option<SnapshotListener>>> = Arc::new(RwLock::new(None));
+        let worker_listener = Arc::clone(&snapshot_listener);
 
         std::thread::Builder::new()
             .name("busic-audio-engine".to_string())
@@ -212,6 +222,7 @@ impl BusicAudioEngine {
                     worker_pos,
                     worker_ver,
                     worker_waker,
+                    worker_listener,
                     content_opener,
                     breeze_loader,
                     automix_loaders,
@@ -228,12 +239,19 @@ impl BusicAudioEngine {
             snapshot_version,
             events: Arc::new(std::sync::Mutex::new(evt_rx)),
             event_waker,
+            snapshot_listener,
         }
     }
 
     pub fn set_event_waker(&self, waker: EventWaker) {
         if let Ok(mut guard) = self.event_waker.write() {
             *guard = Some(waker);
+        }
+    }
+
+    pub fn set_snapshot_listener(&self, listener: SnapshotListener) {
+        if let Ok(mut guard) = self.snapshot_listener.write() {
+            *guard = Some(listener);
         }
     }
 
@@ -351,6 +369,7 @@ struct AudioWorker {
     live_position_ms: Arc<AtomicI64>,
     snapshot_version: Arc<AtomicU64>,
     event_waker: Arc<RwLock<Option<EventWaker>>>,
+    snapshot_listener: Arc<RwLock<Option<SnapshotListener>>>,
     content_opener: Option<ContentOpener>,
     preferred_quality: NeteaseQuality,
     qq_session: Option<QqMusicSession>,
@@ -410,6 +429,9 @@ struct AudioWorker {
     eof_reached: bool,
     position_base_ms: i64,
     duration_ms: i64,
+    seek_generation: u64,
+    last_snapshot_at: std::time::Instant,
+    last_snapshot_pos_ms: i64,
     format_badge: String,
     error_message: Option<String>,
     pending_restore_pos_ms: Option<i64>,
@@ -430,6 +452,7 @@ impl AudioWorker {
         live_position_ms: Arc<AtomicI64>,
         snapshot_version: Arc<AtomicU64>,
         event_waker: Arc<RwLock<Option<EventWaker>>>,
+        snapshot_listener: Arc<RwLock<Option<SnapshotListener>>>,
         content_opener: Option<ContentOpener>,
         breeze_loader: Option<ModelBytesLoader>,
         automix_loaders: AutoMixModelLoaders,
@@ -455,6 +478,7 @@ impl AudioWorker {
             live_position_ms,
             snapshot_version,
             event_waker,
+            snapshot_listener,
             content_opener,
             preferred_quality: initial_quality,
             qq_session: None,
@@ -506,6 +530,9 @@ impl AudioWorker {
             eof_reached: false,
             position_base_ms: 0,
             duration_ms: 0,
+            seek_generation: 0,
+            last_snapshot_at: std::time::Instant::now(),
+            last_snapshot_pos_ms: 0,
             format_badge: String::new(),
             error_message: None,
             pending_restore_pos_ms: None,
@@ -528,8 +555,15 @@ impl AudioWorker {
 
             if self.is_playing && (self.decoder.is_some() || self.current_has_prefetched()) {
                 self.pump_audio();
-                self.live_position_ms
-                    .store(self.current_position_ms(), Ordering::Relaxed);
+                let cur_pos = self.current_position_ms();
+                self.live_position_ms.store(cur_pos, Ordering::Relaxed);
+                let elapsed_ms = self.last_snapshot_at.elapsed().as_millis() as i64;
+                if elapsed_ms >= 5_000 {
+                    let expected_pos = self.last_snapshot_pos_ms + elapsed_ms;
+                    if (cur_pos - expected_pos).abs() >= 350 {
+                        self.publish_snapshot();
+                    }
+                }
                 if !got_cmd {
                     std::thread::sleep(Duration::from_millis(6));
                 }
@@ -758,6 +792,13 @@ impl AudioWorker {
         }
     }
 
+    fn wake_ui(&self) {
+        let waker = self.event_waker.read().ok().and_then(|g| g.clone());
+        if let Some(wake) = waker {
+            wake();
+        }
+    }
+
     fn publish_snapshot(&mut self) {
         let current_track = self
             .current_index
@@ -765,6 +806,10 @@ impl AudioWorker {
             .cloned();
         let pos = self.current_position_ms();
         self.live_position_ms.store(pos, Ordering::Relaxed);
+        self.last_snapshot_at = std::time::Instant::now();
+        self.last_snapshot_pos_ms = pos;
+        let listener = self.snapshot_listener.read().ok().and_then(|g| g.clone());
+        let mut snap_for_listener = None;
         if let Ok(mut snap) = self.snapshot.write() {
             snap.queue = self.queue.clone();
             snap.current_index = self.current_index;
@@ -774,10 +819,18 @@ impl AudioWorker {
             snap.play_mode = self.play_mode;
             snap.position_ms = pos;
             snap.duration_ms = self.duration_ms;
+            snap.seek_generation = self.seek_generation;
             snap.format_badge = self.format_badge.clone();
             snap.error_message = self.error_message.clone();
+            if listener.is_some() {
+                snap_for_listener = Some(snap.clone());
+            }
         }
-        self.snapshot_version.fetch_add(1, Ordering::Release);
+        let new_ver = self.snapshot_version.fetch_add(1, Ordering::Release) + 1;
+        self.wake_ui();
+        if let (Some(cb), Some(snap)) = (listener, snap_for_listener) {
+            cb(&snap, new_ver);
+        }
     }
 
     fn handle_command(&mut self, cmd: EngineCommand) {
@@ -832,6 +885,7 @@ impl AudioWorker {
                     out.ring().clear();
                     out.ring().reset_consumed(0);
                 }
+                self.seek_generation = self.seek_generation.wrapping_add(1);
                 self.publish_snapshot();
             }
             EngineCommand::SetQueue {
@@ -923,6 +977,7 @@ impl AudioWorker {
                                 out.ring().clear();
                                 out.ring().reset_consumed(0);
                             }
+                            self.seek_generation = self.seek_generation.wrapping_add(1);
                         }
                         Err(err) => {
                             log::warn!("Seek failed: {err}");
@@ -932,6 +987,7 @@ impl AudioWorker {
                     self.position_base_ms = clamped;
                     self.current_decoded_pos_ms = clamped as f64;
                     self.pending_restore_pos_ms = Some(clamped);
+                    self.seek_generation = self.seek_generation.wrapping_add(1);
                 }
                 self.publish_snapshot();
             }
@@ -1566,6 +1622,7 @@ impl AudioWorker {
             );
             self.emit_event(EngineEvent::TransitionEnded);
         }
+        self.seek_generation = self.seek_generation.wrapping_add(1);
         self.emit_event(EngineEvent::TrackChanged {
             track,
             auto_transition: true,
@@ -1608,6 +1665,7 @@ impl AudioWorker {
             out.ring().clear();
             out.ring().reset_consumed(0);
         }
+        self.seek_generation = self.seek_generation.wrapping_add(1);
         self.publish_snapshot();
         self.emit_event(EngineEvent::TrackChanged {
             track: track.clone(),
@@ -1681,6 +1739,7 @@ impl AudioWorker {
             }
         }
 
+        self.seek_generation = self.seek_generation.wrapping_add(1);
         self.publish_snapshot();
         self.emit_event(EngineEvent::PlaybackStateChanged {
             is_playing: self.is_playing,
@@ -1704,10 +1763,7 @@ impl AudioWorker {
 
     fn emit_event(&self, evt: EngineEvent) {
         let _ = self.evt_tx.send(evt);
-        let waker = self.event_waker.read().ok().and_then(|g| g.clone());
-        if let Some(wake) = waker {
-            wake();
-        }
+        self.wake_ui();
     }
 
     fn push_or_queue(
@@ -2319,6 +2375,7 @@ mod tests {
             Arc::new(AtomicI64::new(0)),
             Arc::new(AtomicU64::new(0)),
             Arc::new(RwLock::new(None)),
+            Arc::new(RwLock::new(None)),
             None,
             None,
             AutoMixModelLoaders::default(),
@@ -2373,5 +2430,45 @@ mod tests {
             })
             .collect();
         assert_eq!(wrapped_ids, vec!["t2".to_string()]);
+    }
+
+    #[test]
+    fn seek_increments_seek_generation_and_notifies_snapshot_listener() {
+        let (_cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, _evt_rx) = mpsc::channel();
+        let observed = Arc::new(std::sync::Mutex::new(Vec::<(u64, u64, i64)>::new()));
+        let observed_cb = Arc::clone(&observed);
+        let listener: SnapshotListener = Arc::new(move |snap, ver| {
+            if let Ok(mut guard) = observed_cb.lock() {
+                guard.push((ver, snap.seek_generation, snap.position_ms));
+            }
+        });
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let wakes_cb = Arc::clone(&wakes);
+        let mut worker = AudioWorker::new(
+            cmd_rx,
+            evt_tx,
+            Arc::new(RwLock::new(PlaybackSnapshot::default())),
+            Arc::new(AtomicI64::new(0)),
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(RwLock::new(Some(Arc::new(move || {
+                wakes_cb.fetch_add(1, Ordering::SeqCst);
+            })))),
+            Arc::new(RwLock::new(Some(listener))),
+            None,
+            None,
+            AutoMixModelLoaders::default(),
+            NeteaseQuality::Standard,
+        );
+        worker.queue = vec![dummy_track("t0")];
+        worker.current_index = Some(0);
+        worker.duration_ms = 180_000;
+
+        worker.handle_command(EngineCommand::SeekTo(75_000));
+        worker.handle_command(EngineCommand::SeekTo(12_000));
+
+        let log = observed.lock().unwrap().clone();
+        assert_eq!(log, vec![(1, 1, 75_000), (2, 2, 12_000)]);
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
     }
 }

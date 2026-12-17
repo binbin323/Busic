@@ -370,6 +370,7 @@ impl PlatformBridge for AndroidPlatform {
 
     fn sync_media_notification(&self, state: &MediaNotificationState) {
         let _ = self.with_activity(|env, act| {
+            let jtrack_id = env.new_string(&state.track_id)?;
             let jtitle = env.new_string(&state.title)?;
             let jartist = env.new_string(&state.artist)?;
             let jalbum = env.new_string(&state.album)?;
@@ -379,8 +380,9 @@ impl PlatformBridge for AndroidPlatform {
             env.call_method(
                 act,
                 jni_str!("syncMediaNotification"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZJJZZ)V"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZJJZZJZ)V"),
                 &[
+                    JValue::Object(&jtrack_id),
                     JValue::Object(&jtitle),
                     JValue::Object(&jartist),
                     JValue::Object(&jalbum),
@@ -388,10 +390,13 @@ impl PlatformBridge for AndroidPlatform {
                     JValue::Object(&jart_uri),
                     JValue::Object(&jtrack_uri),
                     JValue::Bool(state.is_playing),
+                    JValue::Bool(state.is_buffering),
                     JValue::Long(state.position_ms as jlong),
                     JValue::Long(state.duration_ms as jlong),
                     JValue::Bool(state.pause_on_noisy),
                     JValue::Bool(state.handle_audio_focus),
+                    JValue::Long(state.seq as jlong),
+                    JValue::Bool(state.allow_start_service),
                 ],
             )?;
             Ok(())

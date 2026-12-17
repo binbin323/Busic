@@ -338,6 +338,157 @@ impl Default for QqLoginUiState {
 }
 
 const OPEN_NOW_PLAYING_TIMEOUT: Duration = Duration::from_secs(10);
+const MEDIA_POSITION_DRIFT_THRESHOLD_MS: i64 = 350;
+const MEDIA_PAUSED_POSITION_THRESHOLD_MS: i64 = 100;
+const MEDIA_PLAYING_HEARTBEAT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone)]
+struct MediaSyncTracker {
+    next_seq: u64,
+    service_started_once: bool,
+    last_snapshot_version: u64,
+    last_seek_generation: u64,
+    last_sync_at: Option<Instant>,
+    last_key: String,
+    last_is_playing: bool,
+    last_is_buffering: bool,
+    last_position_ms: i64,
+    last_track_id: String,
+    last_artwork_path: String,
+    pause_on_noisy: bool,
+    handle_audio_focus: bool,
+}
+
+impl MediaSyncTracker {
+    fn new(pause_on_noisy: bool, handle_audio_focus: bool) -> Self {
+        Self {
+            next_seq: 0,
+            service_started_once: false,
+            last_snapshot_version: 0,
+            last_seek_generation: 0,
+            last_sync_at: None,
+            last_key: String::new(),
+            last_is_playing: false,
+            last_is_buffering: false,
+            last_position_ms: 0,
+            last_track_id: String::new(),
+            last_artwork_path: String::new(),
+            pause_on_noisy,
+            handle_audio_focus,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn plan_sync(
+        &mut self,
+        snap: &PlaybackSnapshot,
+        snapshot_version: u64,
+        artwork_path: String,
+        audio_prefs: Option<(bool, bool)>,
+        allow_start_service: bool,
+        now: Instant,
+    ) -> Option<MediaNotificationState> {
+        if let Some((noisy, focus)) = audio_prefs {
+            self.pause_on_noisy = noisy;
+            self.handle_audio_focus = focus;
+        }
+        let track = snap.current_track.as_ref()?;
+        if !allow_start_service && !self.service_started_once {
+            return None;
+        }
+        if self.last_sync_at.is_some() && snapshot_version < self.last_snapshot_version {
+            return None;
+        }
+
+        let effective_artwork_path = if !artwork_path.is_empty() {
+            artwork_path
+        } else if track.id == self.last_track_id {
+            self.last_artwork_path.clone()
+        } else {
+            String::new()
+        };
+        let artwork_uri = track.album_art_uri.clone().unwrap_or_default();
+        let duration_ms = snap.duration_ms.max(track.duration_ms).max(0);
+        let position_ms = if duration_ms > 0 {
+            snap.position_ms.clamp(0, duration_ms)
+        } else {
+            snap.position_ms.max(0)
+        };
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            track.id,
+            track.title,
+            track.artist,
+            track.album,
+            duration_ms,
+            snap.is_playing,
+            snap.is_buffering,
+            self.pause_on_noisy,
+            self.handle_audio_focus,
+            effective_artwork_path,
+            artwork_uri,
+        );
+
+        let (position_jumped, periodic_due) = match self.last_sync_at {
+            None => (true, false),
+            Some(prev_at) => {
+                let elapsed = now.saturating_duration_since(prev_at);
+                let elapsed_ms = elapsed.as_millis() as i64;
+                let jumped = if snap.is_playing && !snap.is_buffering {
+                    let expected_ms = if self.last_is_playing && !self.last_is_buffering {
+                        self.last_position_ms + elapsed_ms
+                    } else {
+                        self.last_position_ms
+                    };
+                    (position_ms - expected_ms).abs() >= MEDIA_POSITION_DRIFT_THRESHOLD_MS
+                } else {
+                    (position_ms - self.last_position_ms).abs()
+                        >= MEDIA_PAUSED_POSITION_THRESHOLD_MS
+                };
+                let periodic =
+                    snap.is_playing && !snap.is_buffering && elapsed >= MEDIA_PLAYING_HEARTBEAT;
+                (jumped, periodic)
+            }
+        };
+        let seek_changed =
+            self.last_sync_at.is_some() && snap.seek_generation != self.last_seek_generation;
+        if key == self.last_key && !position_jumped && !seek_changed && !periodic_due {
+            return None;
+        }
+
+        self.next_seq = self.next_seq.wrapping_add(1).max(1);
+        if allow_start_service {
+            self.service_started_once = true;
+        }
+        self.last_snapshot_version = snapshot_version;
+        self.last_seek_generation = snap.seek_generation;
+        self.last_sync_at = Some(now);
+        self.last_key = key;
+        self.last_is_playing = snap.is_playing;
+        self.last_is_buffering = snap.is_buffering;
+        self.last_position_ms = position_ms;
+        self.last_track_id = track.id.clone();
+        self.last_artwork_path = effective_artwork_path.clone();
+
+        Some(MediaNotificationState {
+            track_id: track.id.clone(),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            artwork_path: effective_artwork_path,
+            artwork_uri,
+            track_uri: track.uri.clone(),
+            is_playing: snap.is_playing,
+            is_buffering: snap.is_buffering,
+            position_ms,
+            duration_ms,
+            pause_on_noisy: self.pause_on_noisy,
+            handle_audio_focus: self.handle_audio_focus,
+            seq: self.next_seq,
+            allow_start_service,
+        })
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ActiveTransition {
@@ -512,8 +663,7 @@ pub struct BusicState {
     pub state_dirty: bool,
     pub last_state_save: Instant,
     pub last_playback_save: Instant,
-    pub last_media_sync: Instant,
-    pub last_synced_key: String,
+    media_sync: Arc<std::sync::Mutex<MediaSyncTracker>>,
     pub last_ime_focused: bool,
     pub ime_visible: bool,
 }
@@ -569,7 +719,28 @@ impl BusicState {
             automix_loaders,
             persisted.settings.netease_quality,
         );
+        let media_sync = Arc::new(std::sync::Mutex::new(MediaSyncTracker::new(
+            persisted.settings.pause_on_noisy,
+            persisted.settings.handle_audio_focus,
+        )));
+        let sync_tracker_for_engine = Arc::clone(&media_sync);
+        let sync_platform_for_engine = platform.clone();
         engine.set_event_waker(Arc::new(crate::platform::request_ui_repaint));
+        engine.set_snapshot_listener(Arc::new(move |snap, version| {
+            let payload = sync_tracker_for_engine.lock().ok().and_then(|mut t| {
+                t.plan_sync(
+                    snap,
+                    version,
+                    String::new(),
+                    None,
+                    snap.is_playing,
+                    Instant::now(),
+                )
+            });
+            if let Some(payload) = payload {
+                sync_platform_for_engine.sync_media_notification(&payload);
+            }
+        }));
         engine.set_play_mode(persisted.play_mode);
         engine.set_seamless_transition(persisted.settings.seamless_transition);
         engine.set_qq_session(qq_session.clone());
@@ -731,8 +902,7 @@ impl BusicState {
             state_dirty: false,
             last_state_save: Instant::now(),
             last_playback_save: Instant::now(),
-            last_media_sync: Instant::now(),
-            last_synced_key: String::new(),
+            media_sync,
             last_ime_focused: false,
             ime_visible: false,
         };
@@ -2886,7 +3056,7 @@ impl BusicState {
     }
 
     fn sync_media_notification_if_needed(&mut self, ctx: &Context) {
-        let Some(track) = self.playback.current_track.clone() else {
+        let Some(track) = self.playback.current_track.as_ref() else {
             return;
         };
         let artwork_path = self
@@ -2898,33 +3068,22 @@ impl BusicState {
                 ctx,
             )
             .unwrap_or_default();
-        let artwork_uri = track.album_art_uri.clone().unwrap_or_default();
-        let key = format!(
-            "{}|{}|{}|{}|{}|{}",
-            track.id,
-            self.playback.is_playing,
-            self.settings.pause_on_noisy,
-            self.settings.handle_audio_focus,
-            artwork_path,
-            artwork_uri,
-        );
-        if key != self.last_synced_key || self.last_media_sync.elapsed() >= Duration::from_secs(5) {
-            self.last_synced_key = key;
-            self.last_media_sync = Instant::now();
-            self.platform
-                .sync_media_notification(&MediaNotificationState {
-                    title: track.title,
-                    artist: track.artist,
-                    album: track.album,
-                    artwork_path,
-                    artwork_uri,
-                    track_uri: track.uri,
-                    is_playing: self.playback.is_playing,
-                    position_ms: self.playback.position_ms,
-                    duration_ms: self.playback.duration_ms,
-                    pause_on_noisy: self.settings.pause_on_noisy,
-                    handle_audio_focus: self.settings.handle_audio_focus,
-                });
+        let allow_start_service = !self.app_was_stopped || self.playback.is_playing;
+        let payload = self.media_sync.lock().ok().and_then(|mut tracker| {
+            tracker.plan_sync(
+                &self.playback,
+                self.last_playback_snapshot_ver,
+                artwork_path,
+                Some((
+                    self.settings.pause_on_noisy,
+                    self.settings.handle_audio_focus,
+                )),
+                allow_start_service,
+                Instant::now(),
+            )
+        });
+        if let Some(payload) = payload {
+            self.platform.sync_media_notification(&payload);
         }
     }
 }
@@ -3115,5 +3274,160 @@ mod tests {
         assert!(!state.fulfill_pending_open_now_playing(t0 + OPEN_NOW_PLAYING_TIMEOUT));
         assert!(!state.show_now_playing);
         assert!(state.pending_open_now_playing_until.is_none());
+    }
+
+    #[test]
+    fn media_sync_tracker_detects_seeks_rejects_stale_versions_and_skips_paused_churn() {
+        let mut tracker = MediaSyncTracker::new(true, true);
+        let t0 = Instant::now();
+        let make_track = |id: &str, dur: i64| AudioTrack {
+            id: id.to_string(),
+            title: format!("Title {id}"),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            uri: format!("file:///{id}.mp3"),
+            album_art_uri: None,
+            duration_ms: dur,
+            folder_name: String::new(),
+            folder_path: String::new(),
+            format_badge: "MP3".to_string(),
+            is_lossless: false,
+            is_hi_res: false,
+            source: TrackSource::Local,
+            source_id: None,
+            netease_song_id: None,
+            date_added_sec: 0,
+            file_path: None,
+        };
+
+        let mut snap = PlaybackSnapshot {
+            current_track: Some(make_track("a", 200_000)),
+            is_playing: false,
+            position_ms: 10_000,
+            duration_ms: 0,
+            seek_generation: 1,
+            ..Default::default()
+        };
+
+        // Background paused snapshot before service has ever started is skipped without poisoning state.
+        assert!(
+            tracker
+                .plan_sync(&snap, 1, String::new(), None, false, t0)
+                .is_none()
+        );
+
+        // Foreground initial sync succeeds and falls back to track.duration_ms.
+        let p1 = tracker
+            .plan_sync(&snap, 1, "/cache/a.img".to_string(), None, true, t0)
+            .expect("initial sync");
+        assert_eq!(p1.seq, 1);
+        assert_eq!(p1.duration_ms, 200_000);
+        assert_eq!(p1.position_ms, 10_000);
+
+        // No periodic churn while paused even after 30s.
+        assert!(
+            tracker
+                .plan_sync(
+                    &snap,
+                    1,
+                    "/cache/a.img".to_string(),
+                    None,
+                    true,
+                    t0 + Duration::from_secs(30)
+                )
+                .is_none()
+        );
+
+        // Seeking while paused syncs immediately, even with empty artwork_path from background engine.
+        snap.position_ms = 95_000;
+        snap.seek_generation = 2;
+        let p2 = tracker
+            .plan_sync(
+                &snap,
+                2,
+                String::new(),
+                None,
+                false,
+                t0 + Duration::from_secs(30) + Duration::from_millis(20),
+            )
+            .expect("paused seek sync");
+        assert_eq!(p2.seq, 2);
+        assert_eq!(p2.position_ms, 95_000);
+        assert_eq!(p2.artwork_path, "/cache/a.img");
+
+        // Stale UI snapshot version cannot overwrite the newer seek.
+        snap.position_ms = 10_000;
+        snap.seek_generation = 1;
+        assert!(
+            tracker
+                .plan_sync(
+                    &snap,
+                    1,
+                    "/cache/a.img".to_string(),
+                    None,
+                    true,
+                    t0 + Duration::from_secs(31)
+                )
+                .is_none()
+        );
+
+        // Playing steadily within drift tolerance does not sync every frame; jumping >= 350ms does.
+        snap.is_playing = true;
+        snap.position_ms = 95_000;
+        snap.seek_generation = 2;
+        let t_play = t0 + Duration::from_secs(32);
+        let p3 = tracker
+            .plan_sync(&snap, 3, "/cache/a.img".to_string(), None, true, t_play)
+            .expect("play transition sync");
+        assert!(p3.is_playing);
+
+        snap.position_ms = 96_050;
+        assert!(
+            tracker
+                .plan_sync(
+                    &snap,
+                    3,
+                    "/cache/a.img".to_string(),
+                    None,
+                    true,
+                    t_play + Duration::from_secs(1)
+                )
+                .is_none()
+        );
+
+        // Small seek during playback (e.g. 120ms) still syncs immediately via seek_generation.
+        snap.position_ms = 96_170;
+        snap.seek_generation = 3;
+        let p4 = tracker
+            .plan_sync(
+                &snap,
+                4,
+                String::new(),
+                None,
+                true,
+                t_play + Duration::from_secs(1),
+            )
+            .expect("seek_generation triggers immediate sync");
+        assert_eq!(p4.position_ms, 96_170);
+
+        // Track switch in background immediately syncs with empty artwork_path (does not leak track a's art).
+        snap.current_track = Some(make_track("b", 180_000));
+        snap.position_ms = 0;
+        snap.duration_ms = 180_000;
+        snap.seek_generation = 4;
+        let p5 = tracker
+            .plan_sync(
+                &snap,
+                5,
+                String::new(),
+                None,
+                true,
+                t_play + Duration::from_secs(2),
+            )
+            .expect("track switch sync");
+        assert_eq!(p5.track_id, "b");
+        assert_eq!(p5.position_ms, 0);
+        assert!(p5.artwork_path.is_empty());
+        assert_eq!(p5.seq, p4.seq + 1);
     }
 }
