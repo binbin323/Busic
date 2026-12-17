@@ -344,6 +344,22 @@ pub struct ActiveTransition {
     pub until: Instant,
 }
 
+/// Visual handoff triggered only when an active AutoMix transition automatically switches tracks.
+#[derive(Debug, Clone)]
+pub struct AutoMixVisualTransition {
+    pub from_track: AudioTrack,
+    pub from_format_badge: String,
+    pub from_progress: f32,
+    pub to_track_id: String,
+    pub started_at: Instant,
+}
+
+impl AutoMixVisualTransition {
+    pub fn elapsed_secs(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.started_at).as_secs_f32()
+    }
+}
+
 impl ActiveTransition {
     pub fn progress(&self, now: Instant) -> f32 {
         let total = self
@@ -473,6 +489,7 @@ pub struct BusicState {
     pub sleep_timer: SleepTimerState,
     pub sleep_timer_end: Option<Instant>,
     pub active_transition: Option<ActiveTransition>,
+    pub automix_visual_transition: Option<AutoMixVisualTransition>,
 
     pub current_lyrics_track_id: Option<String>,
     pub current_lyrics: Option<ParsedLyrics>,
@@ -693,6 +710,7 @@ impl BusicState {
             sleep_timer: SleepTimerState::default(),
             sleep_timer_end: None,
             active_transition: None,
+            automix_visual_transition: None,
             current_lyrics_track_id: None,
             current_lyrics: None,
             lyrics_loading: false,
@@ -2328,6 +2346,11 @@ impl BusicState {
             d.insert_temp(top_inset_id(), self.insets.top);
         });
 
+        let mut running_prev_track = self.playback.current_track.clone();
+        let mut running_prev_badge = self.playback.format_badge.clone();
+        let mut running_prev_pos_ms = self.playback.position_ms;
+        let mut running_prev_dur_ms = self.playback.duration_ms;
+
         let snap_ver = self.engine.snapshot_version();
         if snap_ver != self.last_playback_snapshot_ver {
             self.playback = self.engine.snapshot();
@@ -2343,8 +2366,31 @@ impl BusicState {
                 EngineEvent::TrackChanged {
                     track,
                     auto_transition,
+                    automix,
                 } => {
                     self.active_transition = None;
+                    if auto_transition
+                        && automix
+                        && let Some(from_track) = running_prev_track.take()
+                        && from_track.id != track.id
+                    {
+                        let from_dur = running_prev_dur_ms.max(from_track.duration_ms).max(1);
+                        let from_progress =
+                            (running_prev_pos_ms.max(0) as f32 / from_dur as f32).clamp(0.0, 1.0);
+                        self.automix_visual_transition = Some(AutoMixVisualTransition {
+                            from_track,
+                            from_format_badge: running_prev_badge.clone(),
+                            from_progress,
+                            to_track_id: track.id.clone(),
+                            started_at: Instant::now(),
+                        });
+                    } else {
+                        self.automix_visual_transition = None;
+                    }
+                    running_prev_track = Some(track.clone());
+                    running_prev_badge.clear();
+                    running_prev_pos_ms = 0;
+                    running_prev_dur_ms = track.duration_ms;
                     self.record_recent(&track.id);
                     self.ensure_lyrics_for_track(&track, false);
                     if auto_transition && self.sleep_timer.stop_after_current_track {
@@ -2360,6 +2406,21 @@ impl BusicState {
                     }
                 }
                 EngineEvent::TransitionStarted(info) => {
+                    if !info.next_track_id.is_empty()
+                        && let Some(next_track) = self
+                            .playback
+                            .queue
+                            .iter()
+                            .find(|t| t.id == info.next_track_id)
+                            .cloned()
+                    {
+                        let _ = self.artwork.get_or_load(
+                            next_track.album_art_uri.as_deref(),
+                            Some(next_track.uri.as_str()),
+                            next_track.file_path.as_deref(),
+                            ctx,
+                        );
+                    }
                     let now = Instant::now();
                     let dur = Duration::from_millis(info.duration_ms.max(200));
                     self.active_transition = Some(ActiveTransition {
@@ -2389,6 +2450,15 @@ impl BusicState {
         if let Some(tr) = &self.active_transition {
             if self.playback.is_playing && Instant::now() >= tr.until + Duration::from_millis(400) {
                 self.active_transition = None;
+            }
+        }
+        if let Some(vtr) = &self.automix_visual_transition {
+            let expired = vtr.elapsed_secs(Instant::now())
+                >= crate::ui::motion::AUTOMIX_VISUAL_TOTAL_DURATION_S;
+            let mismatched = self.playback.current_track.as_ref().map(|t| t.id.as_str())
+                != Some(vtr.to_track_id.as_str());
+            if expired || mismatched {
+                self.automix_visual_transition = None;
             }
         }
 
@@ -2469,7 +2539,9 @@ impl BusicState {
             && self.bottom_tab == BusicBottomTab::Home
             && !self.show_now_playing;
 
-        if self.playback.is_playing
+        if self.automix_visual_transition.is_some() {
+            ctx.request_repaint();
+        } else if self.playback.is_playing
             || self.playback.is_buffering
             || self.has_pending_async_work()
             || on_home

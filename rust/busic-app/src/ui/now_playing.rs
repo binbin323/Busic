@@ -6,22 +6,23 @@ use egui::{
     UiBuilder, pos2, vec2,
 };
 
-use crate::state::{BusicState, NowPlayingPage};
+use crate::state::{AutoMixVisualTransition, BusicState, NowPlayingPage};
 use crate::ui::components::{
-    MiniPlayerAnchor, lerp_color, paint_artwork_rect, paint_bold_text, paint_medium_text,
-    resolve_mini_player_anchor, truncate_to_width,
+    MiniPlayerAnchor, lerp_color, paint_artwork_rect, paint_bold_text, paint_dissolving_artwork,
+    paint_dissolving_text, paint_medium_text, resolve_mini_player_anchor, truncate_to_width,
 };
 use crate::ui::icons::{Icon, paint_icon};
 use crate::ui::lyrics_stage::{
     lyrics_progress_bar_rect_id, prewarm_lyrics_layout_cache, show_lyrics_stage,
 };
 use crate::ui::motion::{
-    SpringSpec, advance_phase, animate_spring, animate_spring_from, lerp_rect, peek_phase,
+    DissolveWeights, SpringSpec, advance_phase, animate_spring, animate_spring_from,
+    automix_dissolve_weights, automix_waveform_morph_state, lerp_rect, peek_phase,
     set_spring_state, smoothstep,
 };
 use crate::ui::shapes::{
-    paint_acoustic_waveform_progress, paint_elevation_shadow, paint_fluid_mesh_rounded,
-    paint_rounded_progress_wash, paint_scallop,
+    paint_acoustic_waveform_progress_scaled, paint_elevation_shadow, paint_fluid_mesh_rounded,
+    paint_rounded_progress_wash, paint_scallop, track_waveform_seed,
 };
 use crate::ui::theme::{
     BusicTheme, FluidBackgroundPalette, StageColors, font_bold, font_medium, font_regular,
@@ -395,6 +396,19 @@ pub fn show_now_playing_overlay(
     let screen = ctx.content_rect();
     let now_s = ctx.input(|i| i.time);
     let time_s = now_s as f32;
+
+    let automix_tr = state
+        .automix_visual_transition
+        .as_ref()
+        .filter(|v| v.to_track_id == track.id)
+        .cloned();
+    let automix_elapsed = automix_tr
+        .as_ref()
+        .map(|v| v.elapsed_secs(std::time::Instant::now()));
+    let automix_dissolve = automix_elapsed.map(automix_dissolve_weights);
+    if automix_tr.is_some() {
+        ctx.request_repaint();
+    }
 
     // Resolve and smoothly cross-fade the multi-color cover-extracted fluid palette across tracks.
     // IMPORTANT: Never call `ctx.request_repaint()` inside `ctx.data_mut(...)` (egui's Context
@@ -950,6 +964,7 @@ pub fn show_now_playing_overlay(
                             13.0,
                             lyrics_alpha,
                             &track,
+                            automix_tr.as_ref().zip(automix_dissolve),
                             time_s,
                             state,
                         );
@@ -964,26 +979,92 @@ pub fn show_now_playing_overlay(
                     // Track title & artist right beside shared mini cover
                     let tx = ui_mini_hdr_rect.right() + 12.0;
                     let tw = (fav_rect.left() - tx - 8.0).max(40.0);
-                    let title_s =
-                        truncate_to_width(ui.painter(), &track.title, font_bold(15.5), tw);
-                    paint_bold_text(
-                        ui.painter(),
-                        pos2(tx, row_cy - 8.5),
-                        Align2::LEFT_CENTER,
-                        &title_s,
-                        15.5,
-                        sc.ink.gamma_multiply(lyrics_alpha),
-                    );
-                    let artist_s =
-                        truncate_to_width(ui.painter(), &track.artist, font_regular(12.4), tw);
-                    let artist_g =
-                        ui.painter()
-                            .layout_no_wrap(artist_s, font_regular(12.4), Color32::WHITE);
-                    ui.painter().galley_with_override_text_color(
-                        pos2(tx, row_cy + 9.0 - artist_g.size().y * 0.5),
-                        artist_g,
-                        sc.ink.gamma_multiply(0.70 * lyrics_alpha),
-                    );
+                    if let (Some(vtr), Some(dw)) = (automix_tr.as_ref(), automix_dissolve) {
+                        let hdr_clip = Rect::from_min_max(
+                            pos2(tx - 2.0, row_cy - 24.0),
+                            pos2(tx + tw + 2.0, row_cy + 24.0),
+                        );
+                        let hp = ui
+                            .painter()
+                            .with_clip_rect(hdr_clip.intersect(ui.clip_rect()));
+                        let old_t =
+                            truncate_to_width(&hp, &vtr.from_track.title, font_bold(15.5), tw);
+                        paint_dissolving_text(
+                            &hp,
+                            pos2(tx, row_cy - 8.5),
+                            Align2::LEFT_CENTER,
+                            font_bold(15.5),
+                            &old_t,
+                            sc.ink,
+                            0.48,
+                            0.88,
+                            dw.out_title_alpha * lyrics_alpha,
+                            dw.out_title_blur,
+                        );
+                        let old_a =
+                            truncate_to_width(&hp, &vtr.from_track.artist, font_regular(12.4), tw);
+                        paint_dissolving_text(
+                            &hp,
+                            pos2(tx, row_cy + 9.0),
+                            Align2::LEFT_CENTER,
+                            font_regular(12.4),
+                            &old_a,
+                            sc.ink.gamma_multiply(0.70),
+                            0.0,
+                            0.0,
+                            dw.out_sub_alpha * lyrics_alpha,
+                            dw.out_sub_blur,
+                        );
+                        let new_t = truncate_to_width(&hp, &track.title, font_bold(15.5), tw);
+                        paint_dissolving_text(
+                            &hp,
+                            pos2(tx, row_cy - 8.5),
+                            Align2::LEFT_CENTER,
+                            font_bold(15.5),
+                            &new_t,
+                            sc.ink,
+                            0.48,
+                            0.88,
+                            dw.in_title_alpha * lyrics_alpha,
+                            dw.in_title_blur,
+                        );
+                        let new_a = truncate_to_width(&hp, &track.artist, font_regular(12.4), tw);
+                        paint_dissolving_text(
+                            &hp,
+                            pos2(tx, row_cy + 9.0),
+                            Align2::LEFT_CENTER,
+                            font_regular(12.4),
+                            &new_a,
+                            sc.ink.gamma_multiply(0.70),
+                            0.0,
+                            0.0,
+                            dw.in_sub_alpha * lyrics_alpha,
+                            dw.in_sub_blur,
+                        );
+                    } else {
+                        let title_s =
+                            truncate_to_width(ui.painter(), &track.title, font_bold(15.5), tw);
+                        paint_bold_text(
+                            ui.painter(),
+                            pos2(tx, row_cy - 8.5),
+                            Align2::LEFT_CENTER,
+                            &title_s,
+                            15.5,
+                            sc.ink.gamma_multiply(lyrics_alpha),
+                        );
+                        let artist_s =
+                            truncate_to_width(ui.painter(), &track.artist, font_regular(12.4), tw);
+                        let artist_g = ui.painter().layout_no_wrap(
+                            artist_s,
+                            font_regular(12.4),
+                            Color32::WHITE,
+                        );
+                        ui.painter().galley_with_override_text_color(
+                            pos2(tx, row_cy + 9.0 - artist_g.size().y * 0.5),
+                            artist_g,
+                            sc.ink.gamma_multiply(0.70 * lyrics_alpha),
+                        );
+                    }
 
                     // Header Favorite Heart
                     let is_fav = state.is_track_favorited(&track);
@@ -1106,6 +1187,7 @@ pub fn show_now_playing_overlay(
                             32.0,
                             cover_alpha,
                             &track,
+                            automix_tr.as_ref().zip(automix_dissolve),
                             time_s,
                             state,
                         );
@@ -1230,7 +1312,15 @@ pub fn show_now_playing_overlay(
                         let mut deck_ui = ui.new_child(UiBuilder::new().max_rect(deck_rect));
                         deck_ui.set_clip_rect(stage_clip);
                         deck_ui.multiply_opacity(cover_alpha * deck_fade);
-                        paint_cover_bottom_deck(&mut deck_ui, ctx, deck_rect, &track, state, theme);
+                        paint_cover_bottom_deck(
+                            &mut deck_ui,
+                            ctx,
+                            deck_rect,
+                            &track,
+                            automix_tr.as_ref().zip(automix_elapsed),
+                            state,
+                            theme,
+                        );
                     }
                 }
 
@@ -1261,6 +1351,7 @@ pub fn show_now_playing_overlay(
                     fly_art_rect,
                     &anchor,
                     &track,
+                    automix_tr.as_ref().zip(automix_elapsed),
                     mini_chrome_alpha,
                     state,
                     theme,
@@ -1269,7 +1360,17 @@ pub fn show_now_playing_overlay(
 
             // 4. Unified Shared Flying Album Artwork (morphs smoothly Mini-Player 40dp <-> Cover 330dp <-> Lyrics 46dp)
             if use_flying_art {
-                paint_hero_artwork(ui, ctx, fly_art_rect, fly_art_r, 1.0, &track, time_s, state);
+                paint_hero_artwork(
+                    ui,
+                    ctx,
+                    fly_art_rect,
+                    fly_art_r,
+                    1.0,
+                    &track,
+                    automix_tr.as_ref().zip(automix_dissolve),
+                    time_s,
+                    state,
+                );
             }
         });
 
@@ -1297,6 +1398,7 @@ fn paint_mini_player_transition_chrome(
     fly_art_rect: Rect,
     anchor: &MiniPlayerAnchor,
     track: &AudioTrack,
+    automix: Option<(&AutoMixVisualTransition, f32)>,
     alpha: f32,
     state: &BusicState,
     theme: &BusicTheme,
@@ -1315,16 +1417,6 @@ fn paint_mini_player_transition_chrome(
 
     let tx = (fly_art_rect.right() + 10.0).max(morph_rect.left() + 60.0);
     let tw = (play_rect.left() - tx - 8.0).max(24.0);
-    let title_s = truncate_to_width(&p, &track.title, font_bold(13.6), tw);
-    paint_bold_text(
-        &p,
-        pos2(tx, y_mid - 8.5),
-        Align2::LEFT_CENTER,
-        &title_s,
-        13.6,
-        theme.on_primary_container.gamma_multiply(a),
-    );
-
     let dur_ms = state.playback.duration_ms.max(track.duration_ms).max(0);
     let pos_ms = state.playback.position_ms.max(0);
     let sub_raw = if dur_ms > 0 {
@@ -1337,14 +1429,79 @@ fn paint_mini_player_transition_chrome(
     } else {
         track.artist.clone()
     };
-    let sub_s = truncate_to_width(&p, &sub_raw, font_regular(11.3), tw);
-    p.text(
-        pos2(tx, y_mid + 8.5),
-        Align2::LEFT_CENTER,
-        sub_s,
-        font_regular(11.3),
-        theme.on_primary_container.gamma_multiply(0.74 * a),
-    );
+    if let Some((vtr, el)) = automix {
+        let dw = automix_dissolve_weights(el);
+        let old_t = truncate_to_width(&p, &vtr.from_track.title, font_bold(13.6), tw);
+        paint_dissolving_text(
+            &p,
+            pos2(tx, y_mid - 8.5),
+            Align2::LEFT_CENTER,
+            font_bold(13.6),
+            &old_t,
+            theme.on_primary_container,
+            0.48,
+            0.88,
+            dw.out_title_alpha * a,
+            dw.out_title_blur,
+        );
+        let old_s = truncate_to_width(&p, &vtr.from_track.artist, font_regular(11.3), tw);
+        paint_dissolving_text(
+            &p,
+            pos2(tx, y_mid + 8.5),
+            Align2::LEFT_CENTER,
+            font_regular(11.3),
+            &old_s,
+            theme.on_primary_container.gamma_multiply(0.74),
+            0.0,
+            0.0,
+            dw.out_sub_alpha * a,
+            dw.out_sub_blur,
+        );
+        let new_t = truncate_to_width(&p, &track.title, font_bold(13.6), tw);
+        paint_dissolving_text(
+            &p,
+            pos2(tx, y_mid - 8.5),
+            Align2::LEFT_CENTER,
+            font_bold(13.6),
+            &new_t,
+            theme.on_primary_container,
+            0.48,
+            0.88,
+            dw.in_title_alpha * a,
+            dw.in_title_blur,
+        );
+        let new_s = truncate_to_width(&p, &sub_raw, font_regular(11.3), tw);
+        paint_dissolving_text(
+            &p,
+            pos2(tx, y_mid + 8.5),
+            Align2::LEFT_CENTER,
+            font_regular(11.3),
+            &new_s,
+            theme.on_primary_container.gamma_multiply(0.74),
+            0.0,
+            0.0,
+            dw.in_sub_alpha * a,
+            dw.in_sub_blur,
+        );
+    } else {
+        let title_s = truncate_to_width(&p, &track.title, font_bold(13.6), tw);
+        paint_bold_text(
+            &p,
+            pos2(tx, y_mid - 8.5),
+            Align2::LEFT_CENTER,
+            &title_s,
+            13.6,
+            theme.on_primary_container.gamma_multiply(a),
+        );
+        let sub_s = truncate_to_width(&p, &sub_raw, font_regular(11.3), tw);
+        p.text(
+            pos2(tx, y_mid + 8.5),
+            Align2::LEFT_CENTER,
+            sub_s,
+            font_regular(11.3),
+            theme.on_primary_container.gamma_multiply(0.74 * a),
+        );
+    }
 
     // Matching Play/Pause squircle/circle button
     let play_r: u8 = if state.playback.is_playing { 12 } else { 18 };
@@ -1379,22 +1536,31 @@ fn paint_mini_player_transition_chrome(
         pos2(morph_rect.left() + 18.0, morph_rect.bottom() - 15.0),
         pos2(morph_rect.right() - 18.0, morph_rect.bottom() - 4.5),
     );
-    let mut track_seed: u64 = 0xcbf29ce484222325;
-    for &b in track.id.as_bytes() {
-        track_seed ^= b as u64;
-        track_seed = track_seed.wrapping_mul(0x100000001b3);
-    }
     let prog = if dur_ms > 0 {
         (pos_ms as f32 / dur_ms as f32).clamp(0.0, 1.0)
     } else {
         0.0
     };
+    let (wave_seed, wave_prog, wave_v_scale) = if let Some((vtr, el)) = automix {
+        let wm = automix_waveform_morph_state(el);
+        if wm.use_incoming {
+            (track_waveform_seed(&track.id), prog, wm.vertical_scale)
+        } else {
+            (
+                track_waveform_seed(&vtr.from_track.id),
+                vtr.from_progress,
+                wm.vertical_scale,
+            )
+        }
+    } else {
+        (track_waveform_seed(&track.id), prog, 1.0)
+    };
     let wave_phase = peek_phase(ctx, Id::unique("m3e_mini_wave_phase"));
-    paint_acoustic_waveform_progress(
+    paint_acoustic_waveform_progress_scaled(
         &p,
         wave_rect,
-        track_seed,
-        prog,
+        wave_seed,
+        wave_prog,
         if state.playback.is_playing { 1.0 } else { 0.0 },
         wave_phase,
         theme.primary.gamma_multiply(a),
@@ -1403,6 +1569,7 @@ fn paint_mini_player_transition_chrome(
             .gamma_multiply((if theme.dark { 0.24 } else { 0.19 }) * a),
         theme.primary.gamma_multiply(a),
         0.0,
+        wave_v_scale,
     );
 }
 
@@ -1476,31 +1643,51 @@ fn paint_hero_artwork(
     radius: f32,
     alpha: f32,
     track: &AudioTrack,
+    dissolve: Option<(&AutoMixVisualTransition, DissolveWeights)>,
     time_s: f32,
     state: &mut BusicState,
 ) {
-    let has_art = state
-        .artwork
-        .get_or_load(
+    let fallback_emblem_alpha = if let Some((vtr, dw)) = dissolve {
+        let (from_has, to_has) = paint_dissolving_artwork(
+            ui,
+            rect,
+            radius,
+            alpha,
+            &vtr.from_track,
+            track,
+            dw,
+            false,
+            &mut state.artwork,
+        );
+        let out_a = if from_has { 0.0 } else { dw.out_blur };
+        let in_a = if to_has { 0.0 } else { dw.in_blur };
+        (out_a + in_a).clamp(0.0, 1.0)
+    } else {
+        let has_art = state
+            .artwork
+            .get_or_load(
+                track.album_art_uri.as_deref(),
+                Some(track.uri.as_str()),
+                track.file_path.as_deref(),
+                ctx,
+            )
+            .is_some();
+
+        paint_artwork_rect(
+            ui,
+            rect,
+            radius,
             track.album_art_uri.as_deref(),
             Some(track.uri.as_str()),
             track.file_path.as_deref(),
-            ctx,
-        )
-        .is_some();
+            track.palette(),
+            &mut state.artwork,
+        );
+        if has_art { 0.0 } else { 1.0 }
+    };
 
-    paint_artwork_rect(
-        ui,
-        rect,
-        radius,
-        track.album_art_uri.as_deref(),
-        Some(track.uri.as_str()),
-        track.file_path.as_deref(),
-        track.palette(),
-        &mut state.artwork,
-    );
-
-    if !has_art {
+    if fallback_emblem_alpha > 0.01 {
+        let ea = alpha * fallback_emblem_alpha;
         let rot = if state.playback.is_playing {
             time_s * 0.24
         } else {
@@ -1514,14 +1701,14 @@ fn paint_hero_artwork(
             sz * 0.295,
             12,
             rot,
-            Color32::from_rgba_unmultiplied(255, 255, 255, (34.0 * alpha) as u8),
+            Color32::from_rgba_unmultiplied(255, 255, 255, (34.0 * ea) as u8),
         );
         paint_icon(
             ui.painter(),
             rect.center(),
             (sz * 0.26).clamp(16.0, 68.0),
             Icon::MusicNote,
-            Color32::from_rgba_unmultiplied(255, 255, 255, (235.0 * alpha) as u8),
+            Color32::from_rgba_unmultiplied(255, 255, 255, (235.0 * ea) as u8),
         );
     }
 }
@@ -1547,6 +1734,7 @@ fn paint_cover_bottom_deck(
     ctx: &egui::Context,
     deck_rect: Rect,
     track: &AudioTrack,
+    automix: Option<(&AutoMixVisualTransition, f32)>,
     state: &mut BusicState,
     theme: &BusicTheme,
 ) {
@@ -1562,63 +1750,125 @@ fn paint_cover_bottom_deck(
     );
     let text_max_w = (fav_rect.left() - deck_rect.left() - 10.0).max(120.0);
 
-    let badge_str = if state.playback.format_badge.is_empty() {
-        None
-    } else {
-        Some(state.playback.format_badge.as_str())
+    let paint_meta_layer = |painter: &egui::Painter,
+                            meta_track: &AudioTrack,
+                            badge_raw: &str,
+                            title_a: f32,
+                            title_blur: f32,
+                            sub_a: f32,
+                            sub_blur: f32| {
+        if title_a > 0.004 {
+            let badge_str = (!badge_raw.is_empty()).then_some(badge_raw);
+            let badge_w = badge_str
+                .map(|b| {
+                    painter
+                        .layout_no_wrap(b.to_string(), font_bold(10.5), Color32::WHITE)
+                        .size()
+                        .x
+                        + 14.0
+                })
+                .unwrap_or(0.0);
+            let title_max_w =
+                (text_max_w - if badge_w > 0.0 { badge_w + 8.0 } else { 0.0 }).max(80.0);
+            let title_shown =
+                truncate_to_width(painter, &meta_track.title, font_bold(24.0), title_max_w);
+            let title_g =
+                painter.layout_no_wrap(title_shown.clone(), font_bold(24.0), Color32::WHITE);
+            paint_dissolving_text(
+                painter,
+                pos2(deck_rect.left(), y + 16.0),
+                Align2::LEFT_CENTER,
+                font_bold(24.0),
+                &title_shown,
+                sc.ink,
+                0.48,
+                0.88,
+                title_a,
+                title_blur,
+            );
+            if let Some(b) = badge_str {
+                let bx = (deck_rect.left() + title_g.size().x + 8.0)
+                    .min(deck_rect.left() + text_max_w - badge_w);
+                let br = Rect::from_min_size(pos2(bx, y + 6.5), vec2(badge_w, 19.0));
+                painter.rect_filled(
+                    br,
+                    CornerRadius::same(6),
+                    sc.pill_bg_strong.gamma_multiply(title_a),
+                );
+                paint_dissolving_text(
+                    painter,
+                    br.center(),
+                    Align2::CENTER_CENTER,
+                    font_bold(10.5),
+                    b,
+                    sc.ink.gamma_multiply(0.86),
+                    0.48,
+                    0.88,
+                    title_a,
+                    title_blur * 0.65,
+                );
+            }
+        }
+        if sub_a > 0.004 {
+            let sub_raw = if meta_track.album.trim().is_empty() {
+                meta_track.artist.clone()
+            } else {
+                format!("{} · {}", meta_track.artist, meta_track.album)
+            };
+            let sub_shown = truncate_to_width(painter, &sub_raw, font_regular(14.0), text_max_w);
+            paint_dissolving_text(
+                painter,
+                pos2(deck_rect.left(), y + 42.0),
+                Align2::LEFT_CENTER,
+                font_regular(14.0),
+                &sub_shown,
+                sc.ink.gamma_multiply(0.72),
+                0.0,
+                0.0,
+                sub_a,
+                sub_blur,
+            );
+        }
     };
-    let badge_w = badge_str
-        .map(|b| {
-            ui.painter()
-                .layout_no_wrap(b.to_string(), font_bold(10.5), sc.ink)
-                .size()
-                .x
-                + 14.0
-        })
-        .unwrap_or(0.0);
-    let title_max_w = (text_max_w - if badge_w > 0.0 { badge_w + 8.0 } else { 0.0 }).max(80.0);
-    let title_shown = truncate_to_width(ui.painter(), &track.title, font_bold(24.0), title_max_w);
-    let title_g = ui
-        .painter()
-        .layout_no_wrap(title_shown.clone(), font_bold(24.0), Color32::WHITE);
-    paint_bold_text(
-        ui.painter(),
-        pos2(deck_rect.left(), y + 16.0),
-        Align2::LEFT_CENTER,
-        &title_shown,
-        24.0,
-        sc.ink,
-    );
 
-    if let Some(b) = badge_str {
-        let bx = (deck_rect.left() + title_g.size().x + 8.0)
-            .min(deck_rect.left() + text_max_w - badge_w);
-        let br = Rect::from_min_size(pos2(bx, y + 6.5), vec2(badge_w, 19.0));
-        ui.painter()
-            .rect_filled(br, CornerRadius::same(6), sc.pill_bg_strong);
-        paint_bold_text(
+    if let Some((vtr, el)) = automix {
+        let dw = automix_dissolve_weights(el);
+        let meta_clip = Rect::from_min_max(
+            pos2(deck_rect.left() - 2.0, y - 4.0),
+            pos2(deck_rect.left() + text_max_w + 2.0, y + header_h + 4.0),
+        );
+        let mp = ui
+            .painter()
+            .with_clip_rect(meta_clip.intersect(ui.clip_rect()));
+        paint_meta_layer(
+            &mp,
+            &vtr.from_track,
+            &vtr.from_format_badge,
+            dw.out_title_alpha,
+            dw.out_title_blur,
+            dw.out_sub_alpha,
+            dw.out_sub_blur,
+        );
+        paint_meta_layer(
+            &mp,
+            track,
+            &state.playback.format_badge,
+            dw.in_title_alpha,
+            dw.in_title_blur,
+            dw.in_sub_alpha,
+            dw.in_sub_blur,
+        );
+    } else {
+        paint_meta_layer(
             ui.painter(),
-            br.center(),
-            Align2::CENTER_CENTER,
-            b,
-            10.5,
-            sc.ink.gamma_multiply(0.86),
+            track,
+            &state.playback.format_badge,
+            1.0,
+            0.0,
+            1.0,
+            0.0,
         );
     }
-
-    let sub_raw = if track.album.trim().is_empty() {
-        track.artist.clone()
-    } else {
-        format!("{} · {}", track.artist, track.album)
-    };
-    let sub_shown = truncate_to_width(ui.painter(), &sub_raw, font_regular(14.0), text_max_w);
-    ui.painter().text(
-        pos2(deck_rect.left(), y + 42.0),
-        Align2::LEFT_CENTER,
-        sub_shown,
-        font_regular(14.0),
-        sc.ink.gamma_multiply(0.72),
-    );
 
     // Tactile Borderless Favorite Heart
     let is_fav = state.is_track_favorited(track);
@@ -1816,23 +2066,36 @@ fn paint_cover_bottom_deck(
     )
     .clamp(0.0, 1.0);
 
-    let mut track_seed: u64 = 0xcbf29ce484222325;
-    for &b in track.id.as_bytes() {
-        track_seed ^= b as u64;
-        track_seed = track_seed.wrapping_mul(0x100000001b3);
-    }
+    let (wave_seed, wave_frac, wave_v_scale) = if state.seek_drag_ms.is_none()
+        && scrub_exp <= 0.05
+        && let Some((vtr, el)) = automix
+    {
+        let wm = automix_waveform_morph_state(el);
+        if wm.use_incoming {
+            (track_waveform_seed(&track.id), frac, wm.vertical_scale)
+        } else {
+            (
+                track_waveform_seed(&vtr.from_track.id),
+                vtr.from_progress,
+                wm.vertical_scale,
+            )
+        }
+    } else {
+        (track_waveform_seed(&track.id), frac, 1.0)
+    };
     let visual_wave = Rect::from_center_size(bar_rect.center(), vec2(avail_w, 26.0));
-    paint_acoustic_waveform_progress(
+    paint_acoustic_waveform_progress_scaled(
         ui.painter(),
         visual_wave,
-        track_seed,
-        frac,
+        wave_seed,
+        wave_frac,
         play_energy,
         wave_phase,
         sc.accent,
         sc.wave_unplayed,
         sc.ink,
         scrub_exp,
+        wave_v_scale,
     );
 
     // Floating MD3E scrub time bubble right above thumb while dragging

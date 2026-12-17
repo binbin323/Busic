@@ -62,6 +62,8 @@ pub enum EngineEvent {
     TrackChanged {
         track: AudioTrack,
         auto_transition: bool,
+        /// `true` when this automatic switch concluded an active AutoMix crossfade/transition.
+        automix: bool,
     },
     TransitionStarted(TransitionInfo),
     TransitionEnded,
@@ -1218,11 +1220,14 @@ impl AudioWorker {
 
     fn start_transition(&mut self, plan: TransitionPlan) {
         let out_sr = self.output_rate.max(1);
-        let next_title = self
+        let (next_track_id, next_title) = self
             .next_deck
             .as_ref()
-            .and_then(|d| self.queue.get(d.index))
-            .map(|t| t.title.clone())
+            .and_then(|d| {
+                self.queue
+                    .get(d.index)
+                    .map(|t| (t.id.clone(), t.title.clone()))
+            })
             .unwrap_or_default();
 
         if let Some(next) = self.next_deck.as_mut() {
@@ -1297,6 +1302,7 @@ impl AudioWorker {
 
         let info = TransitionInfo {
             duration_ms: plan.duration_ms.round().max(100.0) as u64,
+            next_track_id,
             next_title,
             from_bpm: self.current_analysis.bpm,
             to_bpm: self.next_deck.as_ref().and_then(|d| d.analysis.bpm),
@@ -1563,6 +1569,7 @@ impl AudioWorker {
         self.emit_event(EngineEvent::TrackChanged {
             track,
             auto_transition: true,
+            automix: was_active,
         });
         self.publish_snapshot();
         true
@@ -1605,6 +1612,7 @@ impl AudioWorker {
         self.emit_event(EngineEvent::TrackChanged {
             track: track.clone(),
             auto_transition,
+            automix: false,
         });
         self.emit_event(EngineEvent::PlaybackStateChanged {
             is_playing: false,
@@ -2341,6 +2349,7 @@ mod tests {
                 EngineEvent::TrackChanged {
                     track,
                     auto_transition: false,
+                    automix: false,
                 } => Some(track.id),
                 _ => None,
             })
@@ -2358,6 +2367,7 @@ mod tests {
                 EngineEvent::TrackChanged {
                     track,
                     auto_transition: false,
+                    automix: false,
                 } => Some(track.id),
                 _ => None,
             })

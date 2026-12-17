@@ -326,6 +326,7 @@ pub struct TransitionPlan {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransitionInfo {
     pub duration_ms: u64,
+    pub next_track_id: String,
     pub next_title: String,
     pub from_bpm: Option<f32>,
     pub to_bpm: Option<f32>,

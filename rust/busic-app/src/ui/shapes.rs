@@ -978,6 +978,16 @@ pub fn paint_rounded_progress_wash(
 
 /// Paints a creative per-song acoustic micro-waveform progress scrubber with live playhead
 /// energy ripple, smooth pause/play settling, and a tactile glowing playhead pill.
+/// Deterministic FNV-1a acoustic waveform seed derived from a track ID.
+pub fn track_waveform_seed(track_id: &str) -> u64 {
+    let mut seed: u64 = 0xcbf29ce484222325;
+    for &b in track_id.as_bytes() {
+        seed ^= b as u64;
+        seed = seed.wrapping_mul(0x100000001b3);
+    }
+    seed
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn paint_acoustic_waveform_progress(
     painter: &Painter,
@@ -991,6 +1001,38 @@ pub fn paint_acoustic_waveform_progress(
     playhead_color: Color32,
     scrub_expand: f32,
 ) {
+    paint_acoustic_waveform_progress_scaled(
+        painter,
+        rect,
+        track_seed,
+        progress,
+        play_energy,
+        phase,
+        active_color,
+        inactive_color,
+        playhead_color,
+        scrub_expand,
+        1.0,
+    );
+}
+
+/// Same as [`paint_acoustic_waveform_progress`], with a `vertical_scale` multiplier (`1.0` = full
+/// waveform, `0.0` = collapsed vertically into a single continuous horizontal hairline) used for
+/// AutoMix automatic track switches.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_acoustic_waveform_progress_scaled(
+    painter: &Painter,
+    rect: Rect,
+    track_seed: u64,
+    progress: f32,
+    play_energy: f32,
+    phase: f32,
+    active_color: Color32,
+    inactive_color: Color32,
+    playhead_color: Color32,
+    scrub_expand: f32,
+    vertical_scale: f32,
+) {
     if rect.width() < 24.0 || rect.height() < 4.0 {
         return;
     }
@@ -1003,6 +1045,23 @@ pub fn paint_acoustic_waveform_progress(
     let cy = rect.center().y;
     let max_h = (rect.height() - 2.0).clamp(6.0, 26.0);
     let min_h = if rect.height() > 16.0 { 4.2 } else { 2.6 };
+    let line_h: f32 = if rect.height() > 16.0 { 2.2 } else { 1.6 };
+    let v_scale = vertical_scale.clamp(0.0, 1.15);
+    let line_fuse = crate::ui::motion::smoothstep(0.28, 0.0, v_scale);
+    let bar_alpha = (1.0 - line_fuse).clamp(0.0, 1.0);
+    let neutral_line_col = lerp_c32(inactive_color, active_color, 0.30);
+
+    if line_fuse > 0.005 {
+        let line_r = (line_h * 0.5).ceil().max(1.0) as u8;
+        painter.rect_filled(
+            Rect::from_center_size(pos2(rect.center().x, cy), vec2(total_w, line_h)),
+            CornerRadius::same(line_r),
+            neutral_line_col.gamma_multiply(line_fuse),
+        );
+    }
+    if bar_alpha <= 0.005 {
+        return;
+    }
 
     let p = progress.clamp(0.0, 1.0);
     let playhead_x = start_x + p * total_w;
@@ -1052,35 +1111,52 @@ pub fn paint_acoustic_waveform_progress(
             amp += 0.28 * scrub * prox;
         }
 
-        let h = (min_h + (max_h - min_h) * amp.clamp(0.0, 1.15)).clamp(min_h, max_h + 2.0 * scrub);
+        let full_h =
+            (min_h + (max_h - min_h) * amp.clamp(0.0, 1.15)).clamp(min_h, max_h + 2.0 * scrub);
+        let h = (line_h + (full_h - line_h) * v_scale).max(line_h);
         let lit = ((playhead_x - (cx - bar_w * 0.5)) / bar_w).clamp(0.0, 1.0);
-        let col = lerp_c32(inactive_color, active_color, lit);
+        let base_col = lerp_c32(inactive_color, active_color, lit);
+        let col = if line_fuse > 0.001 {
+            lerp_c32(base_col, neutral_line_col, line_fuse).gamma_multiply(bar_alpha)
+        } else {
+            base_col
+        };
 
         let bar = Rect::from_center_size(pos2(cx, cy), vec2(bar_w, h));
         painter.rect_filled(bar, CornerRadius::same(2), col);
     }
 
-    // Glowing vertical playhead pill + soft breathing halo
+    // Glowing vertical playhead pill + soft breathing halo (collapses smoothly into the hairline)
     let halo_pulse = if energy > 0.05 {
         0.5 + 0.5 * (phase * 0.85).sin()
     } else {
         0.0
     };
-    let halo_alpha = (0.16 + 0.08 * halo_pulse * energy + 0.12 * scrub).clamp(0.0, 0.40);
+    let halo_alpha = (0.16 + 0.08 * halo_pulse * energy + 0.12 * scrub).clamp(0.0, 0.40)
+        * bar_alpha
+        * v_scale.clamp(0.0, 1.0);
     let halo_w = 8.5 + 4.5 * scrub + 1.5 * halo_pulse * energy;
-    let halo_h = max_h + 3.0 + 3.5 * scrub;
-    painter.rect_filled(
-        Rect::from_center_size(pos2(playhead_x, cy), vec2(halo_w, halo_h)),
-        CornerRadius::same((halo_w * 0.5).round() as u8),
-        playhead_color.gamma_multiply(halo_alpha),
-    );
+    let full_halo_h = max_h + 3.0 + 3.5 * scrub;
+    let halo_h = (line_h + (full_halo_h - line_h) * v_scale).max(line_h);
+    if halo_alpha > 0.004 {
+        painter.rect_filled(
+            Rect::from_center_size(pos2(playhead_x, cy), vec2(halo_w, halo_h)),
+            CornerRadius::same((halo_w * 0.5).round() as u8),
+            playhead_color.gamma_multiply(halo_alpha),
+        );
+    }
 
     let pill_w = 3.0 + 1.0 * scrub;
-    let pill_h = max_h + 1.2 + 3.0 * scrub;
+    let full_pill_h = max_h + 1.2 + 3.0 * scrub;
+    let pill_h = (line_h + (full_pill_h - line_h) * v_scale).max(line_h);
     painter.rect_filled(
         Rect::from_center_size(pos2(playhead_x, cy), vec2(pill_w, pill_h)),
         CornerRadius::same(2),
-        playhead_color,
+        if bar_alpha < 0.999 {
+            playhead_color.gamma_multiply(bar_alpha)
+        } else {
+            playhead_color
+        },
     );
 }
 
@@ -1117,7 +1193,7 @@ mod tests {
                 paint_acoustic_waveform_progress(
                     ui.painter(),
                     wave_rect,
-                    0x1234_5678_9abc_def0,
+                    track_waveform_seed("demo-track"),
                     p,
                     1.0,
                     2.4,
@@ -1125,6 +1201,22 @@ mod tests {
                     Color32::from_rgba_unmultiplied(18, 45, 88, 48),
                     Color32::from_rgb(65, 95, 145),
                     0.5,
+                );
+            }
+            let tall_wave = Rect::from_min_size(pos2(28.0, 96.0), vec2(304.0, 26.0));
+            for vs in [0.0, 0.05, 0.14, 0.28, 0.6, 1.0, 1.06] {
+                paint_acoustic_waveform_progress_scaled(
+                    ui.painter(),
+                    tall_wave,
+                    track_waveform_seed("next-track"),
+                    0.35,
+                    1.0,
+                    1.2,
+                    Color32::from_rgb(65, 95, 145),
+                    Color32::from_rgba_unmultiplied(18, 45, 88, 48),
+                    Color32::from_rgb(65, 95, 145),
+                    0.0,
+                    vs,
                 );
             }
             paint_wave_ribbon(ui.painter(), wave_rect, 1.0, 3.0, 0.12, 2.0, Color32::WHITE);

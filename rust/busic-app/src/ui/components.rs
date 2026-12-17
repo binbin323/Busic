@@ -4,17 +4,20 @@ use busic_core::model::{ArtworkPalette, AudioTrack, BusicBottomTab, format_durat
 use egui::text::{CCursor, CCursorRange};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Mesh, Order, Pos2, Rect,
-    Response, RichText, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2,
+    Response, RichText, Sense, Shape, Stroke, TextureHandle, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::artwork::{ArtworkCache, color32_from_rgb};
 use crate::state::BusicState;
 use crate::ui::icons::{Icon, paint_icon};
-use crate::ui::motion::{SpringSpec, advance_phase, animate_spring, smoothstep};
+use crate::ui::motion::{
+    DissolveWeights, SpringSpec, advance_phase, animate_spring, automix_dissolve_weights,
+    automix_waveform_morph_state, smoothstep,
+};
 use crate::ui::shapes::{
-    connected_segment_radius, paint_acoustic_waveform_progress, paint_bottom_scrim,
+    connected_segment_radius, paint_acoustic_waveform_progress_scaled, paint_bottom_scrim,
     paint_elevation_shadow, paint_equalizer_bars, paint_rounded_progress_wash,
-    segmented_item_radius,
+    segmented_item_radius, track_waveform_seed,
 };
 use crate::ui::theme::{BusicTheme, font_bold, font_medium, font_regular, has_native_bold_cjk};
 
@@ -104,6 +107,51 @@ pub fn medium_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Respo
     ui.painter()
         .galley_with_override_text_color(rect.min, galley, color);
     resp
+}
+
+/// Paints a single-line text label with optional optical-defocus dissolve (`blur` in `0.0..=1.0`),
+/// reusing a single white-laid-out `Galley` so `GalleyCache` stays warm on every animation frame.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_dissolving_text(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: Align2,
+    font: FontId,
+    text: &str,
+    color: Color32,
+    faux_bold_offset: f32,
+    faux_bold_alpha: f32,
+    alpha: f32,
+    blur: f32,
+) {
+    let a = alpha.clamp(0.0, 1.0);
+    if a <= 0.004 || text.is_empty() {
+        return;
+    }
+    let b = blur.clamp(0.0, 1.0);
+    let galley = painter.layout_no_wrap(text.to_string(), font, Color32::WHITE);
+    let origin = align_origin(pos, galley.size(), align);
+    if b > 0.005 {
+        let dx = 2.4 * b;
+        let dy = 0.95 * b;
+        let ghost = color.gamma_multiply(a * 0.14 * b);
+        for (ox, oy) in [(-dx, -dy), (dx, -dy), (-dx, dy), (dx, dy)] {
+            painter.galley_with_override_text_color(
+                origin + vec2(ox, oy),
+                Arc::clone(&galley),
+                ghost,
+            );
+        }
+    }
+    let core_a = a * (1.0 - 0.30 * b);
+    if faux_bold_offset > 0.0 && !has_native_bold_cjk() && !text.is_ascii() {
+        painter.galley_with_override_text_color(
+            origin + vec2(faux_bold_offset, 0.0),
+            Arc::clone(&galley),
+            color.gamma_multiply(core_a * faux_bold_alpha),
+        );
+    }
+    painter.galley_with_override_text_color(origin, galley, color.gamma_multiply(core_a));
 }
 
 fn align_origin(pos: Pos2, size: egui::Vec2, align: Align2) -> Pos2 {
@@ -756,6 +804,182 @@ pub fn paint_artwork_rect_parallax(
     );
 }
 
+fn center_crop_artwork_uv(tex: &TextureHandle, rect: Rect, zoom: f32) -> Rect {
+    let [tw, th] = tex.resolution();
+    let tex_aspect = (tw.max(1) as f32) / (th.max(1) as f32);
+    let dst_aspect = (rect.width().max(1.0)) / (rect.height().max(1.0));
+    let mut uv = if (tex_aspect - dst_aspect).abs() < 0.005 {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+    } else if tex_aspect > dst_aspect {
+        let keep = dst_aspect / tex_aspect;
+        let margin = (1.0 - keep) * 0.5;
+        Rect::from_min_max(pos2(margin, 0.0), pos2(1.0 - margin, 1.0))
+    } else {
+        let keep = tex_aspect / dst_aspect;
+        let margin = (1.0 - keep) * 0.5;
+        Rect::from_min_max(pos2(0.0, margin), pos2(1.0, 1.0 - margin))
+    };
+    let z = zoom.max(1.0);
+    if z > 1.0005 {
+        let keep = 1.0 / z;
+        uv = Rect::from_center_size(uv.center(), uv.size() * keep);
+    }
+    uv
+}
+
+fn paint_fallback_artwork_card(
+    painter: &egui::Painter,
+    rect: Rect,
+    r_u8: u8,
+    alpha: f32,
+    palette: ArtworkPalette,
+    show_icon: bool,
+) {
+    let a = alpha.clamp(0.0, 1.0);
+    if a <= 0.005 {
+        return;
+    }
+    let c0 = color32_from_rgb(palette.start).gamma_multiply(a);
+    let c1 = color32_from_rgb(palette.end);
+    painter.rect_filled(rect, CornerRadius::same(r_u8), c0);
+    let lower = Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.right_bottom());
+    painter.rect_filled(
+        lower,
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: r_u8,
+            se: r_u8,
+        },
+        Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), (175.0 * a).round() as u8),
+    );
+    if show_icon {
+        paint_icon(
+            painter,
+            rect.center(),
+            (rect.width() * 0.42).clamp(14.0, 48.0),
+            Icon::MusicNote,
+            Color32::from_rgba_unmultiplied(255, 255, 255, (225.0 * a).round() as u8),
+        );
+    }
+}
+
+/// Paints an optical blur cross-dissolve between `from_track` and `to_track` inside a single
+/// rounded artwork card using each track's cached sharp & pre-blurred GPU textures.
+/// Returns `(from_has_art, to_has_art)`.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_dissolving_artwork(
+    ui: &Ui,
+    rect: Rect,
+    radius: f32,
+    alpha: f32,
+    from_track: &AudioTrack,
+    to_track: &AudioTrack,
+    weights: DissolveWeights,
+    show_fallback_icon: bool,
+    artwork: &mut ArtworkCache,
+) -> (bool, bool) {
+    let from_art = artwork
+        .get_or_load(
+            from_track.album_art_uri.as_deref(),
+            Some(from_track.uri.as_str()),
+            from_track.file_path.as_deref(),
+            ui.ctx(),
+        )
+        .map(|c| (c.texture.clone(), c.blurred_texture.clone(), c.accent_rgb));
+    let to_art = artwork
+        .get_or_load(
+            to_track.album_art_uri.as_deref(),
+            Some(to_track.uri.as_str()),
+            to_track.file_path.as_deref(),
+            ui.ctx(),
+        )
+        .map(|c| (c.texture.clone(), c.blurred_texture.clone(), c.accent_rgb));
+    let has_pair = (from_art.is_some(), to_art.is_some());
+
+    let a = alpha.clamp(0.0, 1.0);
+    if a <= 0.01 {
+        return has_pair;
+    }
+
+    let painter = ui.painter();
+    let r_u8 = radius.round().clamp(0.0, 255.0) as u8;
+    let cr = CornerRadius::same(r_u8);
+
+    // Solid color backing prevents any hollow dip at the dissolve midpoint
+    let from_bg = from_art
+        .as_ref()
+        .map(|(_, _, rgb)| Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
+        .unwrap_or_else(|| color32_from_rgb(from_track.palette().start));
+    let to_bg = to_art
+        .as_ref()
+        .map(|(_, _, rgb)| Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
+        .unwrap_or_else(|| color32_from_rgb(to_track.palette().start));
+    painter.rect_filled(
+        rect,
+        cr,
+        lerp_color(from_bg, to_bg, smoothstep(0.10, 0.90, weights.progress)).gamma_multiply(a),
+    );
+
+    let paint_tex = |tex: &TextureHandle, opacity: f32, zoom: f32| {
+        let op = (opacity * a).clamp(0.0, 1.0);
+        if op <= 0.005 {
+            return;
+        }
+        let uv = center_crop_artwork_uv(tex, rect, zoom);
+        let tint = if op >= 0.995 {
+            Color32::WHITE
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, (op * 255.0).round() as u8)
+        };
+        painter.add(Shape::Rect(
+            egui::epaint::RectShape::filled(rect, cr, tint).with_texture(tex.id(), uv),
+        ));
+    };
+
+    if let Some((sharp, blur, _)) = &from_art {
+        paint_tex(blur, weights.out_blur, weights.out_zoom);
+        paint_tex(sharp, weights.out_sharp, weights.out_zoom);
+    } else {
+        paint_fallback_artwork_card(
+            painter,
+            rect,
+            r_u8,
+            weights.out_blur * a,
+            from_track.palette(),
+            show_fallback_icon,
+        );
+    }
+
+    if let Some((sharp, blur, _)) = &to_art {
+        paint_tex(blur, weights.in_blur, weights.in_zoom);
+        paint_tex(sharp, weights.in_sharp, weights.in_zoom);
+    } else {
+        paint_fallback_artwork_card(
+            painter,
+            rect,
+            r_u8,
+            weights.in_blur * a,
+            to_track.palette(),
+            show_fallback_icon,
+        );
+    }
+
+    if radius > 0.0 {
+        painter.rect_stroke(
+            rect,
+            cr,
+            Stroke::new(
+                0.8,
+                Color32::from_rgba_unmultiplied(255, 255, 255, (26.0 * a).round() as u8),
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    has_pair
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_artwork_rect_inner(
     ui: &Ui,
@@ -777,20 +1001,7 @@ fn paint_artwork_rect_inner(
     let r_u8 = radius.round().clamp(0.0, 255.0) as u8;
     if let Some(cached) = artwork.get_or_load(art_uri, track_uri, file_path, ui.ctx()) {
         // Aspect-preserving center-crop UV calculation with continuous parallax overscan
-        let [tw, th] = cached.texture.resolution();
-        let tex_aspect = (tw.max(1) as f32) / (th.max(1) as f32);
-        let dst_aspect = (rect.width().max(1.0)) / (rect.height().max(1.0));
-        let mut uv = if (tex_aspect - dst_aspect).abs() < 0.005 {
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
-        } else if tex_aspect > dst_aspect {
-            let keep = dst_aspect / tex_aspect;
-            let margin = (1.0 - keep) * 0.5;
-            Rect::from_min_max(pos2(margin, 0.0), pos2(1.0 - margin, 1.0))
-        } else {
-            let keep = tex_aspect / dst_aspect;
-            let margin = (1.0 - keep) * 0.5;
-            Rect::from_min_max(pos2(0.0, margin), pos2(1.0, 1.0 - margin))
-        };
+        let mut uv = center_crop_artwork_uv(&cached.texture, rect, 1.0);
 
         if let Some(p) = parallax {
             let zoom_x = uv.width() * 0.045;
@@ -826,27 +1037,7 @@ fn paint_artwork_rect_inner(
     }
 
     // Vibrant MD3E fallback gradient card with solid music emblem
-    let c0 = color32_from_rgb(palette.start).gamma_multiply(a);
-    let c1 = color32_from_rgb(palette.end);
-    painter.rect_filled(rect, CornerRadius::same(r_u8), c0);
-    let lower = Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.right_bottom());
-    painter.rect_filled(
-        lower,
-        CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: r_u8,
-            se: r_u8,
-        },
-        Color32::from_rgba_unmultiplied(c1.r(), c1.g(), c1.b(), (175.0 * a).round() as u8),
-    );
-    paint_icon(
-        painter,
-        rect.center(),
-        (rect.width() * 0.42).clamp(14.0, 48.0),
-        Icon::MusicNote,
-        Color32::from_rgba_unmultiplied(255, 255, 255, (225.0 * a).round() as u8),
-    );
+    paint_fallback_artwork_card(painter, rect, r_u8, a, palette, true);
 }
 
 pub fn top_bar(
@@ -1684,35 +1875,57 @@ pub fn floating_bottom_dock(
                     pos2(mini_rect.left() + 30.0 + swipe_vis, y_mid),
                     vec2(cover_size, cover_size),
                 );
+                let automix_tr = state
+                    .automix_visual_transition
+                    .as_ref()
+                    .filter(|v| v.to_track_id == track.id)
+                    .cloned();
+                let automix_elapsed = automix_tr
+                    .as_ref()
+                    .map(|v| v.elapsed_secs(std::time::Instant::now()));
+                let automix_dissolve = automix_elapsed.map(automix_dissolve_weights);
+                if automix_tr.is_some() {
+                    ctx.request_repaint();
+                }
+
                 ui.scope_builder(UiBuilder::new().max_rect(info_clip), |ui| {
                     ui.set_clip_rect(info_clip);
-                    paint_artwork_rect_inner(
-                        ui,
-                        cover_rect,
-                        12.0,
-                        None,
-                        mini_alpha,
-                        track.album_art_uri.as_deref(),
-                        Some(track.uri.as_str()),
-                        track.file_path.as_deref(),
-                        track.palette(),
-                        &mut state.artwork,
-                    );
+                    if let (Some(vtr), Some(dw)) = (automix_tr.as_ref(), automix_dissolve) {
+                        paint_dissolving_artwork(
+                            ui,
+                            cover_rect,
+                            12.0,
+                            mini_alpha,
+                            &vtr.from_track,
+                            &track,
+                            dw,
+                            true,
+                            &mut state.artwork,
+                        );
+                    } else {
+                        paint_artwork_rect_inner(
+                            ui,
+                            cover_rect,
+                            12.0,
+                            None,
+                            mini_alpha,
+                            track.album_art_uri.as_deref(),
+                            Some(track.uri.as_str()),
+                            track.file_path.as_deref(),
+                            track.palette(),
+                            &mut state.artwork,
+                        );
+                    }
                 });
 
                 let info_painter = ui.painter().with_clip_rect(info_clip);
                 let tx = cover_rect.right() + 10.0;
                 let tw = (info_clip.right() - tx - 2.0).max(24.0);
-                let title_s = truncate_to_width(&info_painter, &track.title, font_bold(13.6), tw);
-                paint_bold_text(
-                    &info_painter,
-                    pos2(tx, y_mid - 8.5),
-                    Align2::LEFT_CENTER,
-                    &title_s,
-                    13.6,
-                    theme.on_primary_container.gamma_multiply(mini_alpha),
-                );
-
+                let sub_alpha_base = if active_scrub_ms.is_some() {
+                    0.95
+                } else {
+                    0.74
+                };
                 let sub_raw = if dur_ms > 0 {
                     format!(
                         "{} · {} / {}",
@@ -1723,20 +1936,91 @@ pub fn floating_bottom_dock(
                 } else {
                     track.artist.clone()
                 };
-                let sub_s = truncate_to_width(&info_painter, &sub_raw, font_regular(11.3), tw);
-                info_painter.text(
-                    pos2(tx, y_mid + 8.5),
-                    Align2::LEFT_CENTER,
-                    sub_s,
-                    font_regular(11.3),
-                    theme.on_primary_container.gamma_multiply(
-                        (if active_scrub_ms.is_some() {
-                            0.95
-                        } else {
-                            0.74
-                        }) * mini_alpha,
-                    ),
-                );
+                if let (Some(vtr), Some(dw)) = (automix_tr.as_ref(), automix_dissolve) {
+                    let old_t = truncate_to_width(
+                        &info_painter,
+                        &vtr.from_track.title,
+                        font_bold(13.6),
+                        tw,
+                    );
+                    paint_dissolving_text(
+                        &info_painter,
+                        pos2(tx, y_mid - 8.5),
+                        Align2::LEFT_CENTER,
+                        font_bold(13.6),
+                        &old_t,
+                        theme.on_primary_container,
+                        0.48,
+                        0.88,
+                        dw.out_title_alpha * mini_alpha,
+                        dw.out_title_blur,
+                    );
+                    let old_s = truncate_to_width(
+                        &info_painter,
+                        &vtr.from_track.artist,
+                        font_regular(11.3),
+                        tw,
+                    );
+                    paint_dissolving_text(
+                        &info_painter,
+                        pos2(tx, y_mid + 8.5),
+                        Align2::LEFT_CENTER,
+                        font_regular(11.3),
+                        &old_s,
+                        theme.on_primary_container.gamma_multiply(sub_alpha_base),
+                        0.0,
+                        0.0,
+                        dw.out_sub_alpha * mini_alpha,
+                        dw.out_sub_blur,
+                    );
+                    let new_t = truncate_to_width(&info_painter, &track.title, font_bold(13.6), tw);
+                    paint_dissolving_text(
+                        &info_painter,
+                        pos2(tx, y_mid - 8.5),
+                        Align2::LEFT_CENTER,
+                        font_bold(13.6),
+                        &new_t,
+                        theme.on_primary_container,
+                        0.48,
+                        0.88,
+                        dw.in_title_alpha * mini_alpha,
+                        dw.in_title_blur,
+                    );
+                    let new_s = truncate_to_width(&info_painter, &sub_raw, font_regular(11.3), tw);
+                    paint_dissolving_text(
+                        &info_painter,
+                        pos2(tx, y_mid + 8.5),
+                        Align2::LEFT_CENTER,
+                        font_regular(11.3),
+                        &new_s,
+                        theme.on_primary_container.gamma_multiply(sub_alpha_base),
+                        0.0,
+                        0.0,
+                        dw.in_sub_alpha * mini_alpha,
+                        dw.in_sub_blur,
+                    );
+                } else {
+                    let title_s =
+                        truncate_to_width(&info_painter, &track.title, font_bold(13.6), tw);
+                    paint_bold_text(
+                        &info_painter,
+                        pos2(tx, y_mid - 8.5),
+                        Align2::LEFT_CENTER,
+                        &title_s,
+                        13.6,
+                        theme.on_primary_container.gamma_multiply(mini_alpha),
+                    );
+                    let sub_s = truncate_to_width(&info_painter, &sub_raw, font_regular(11.3), tw);
+                    info_painter.text(
+                        pos2(tx, y_mid + 8.5),
+                        Align2::LEFT_CENTER,
+                        sub_s,
+                        font_regular(11.3),
+                        theme
+                            .on_primary_container
+                            .gamma_multiply(sub_alpha_base * mini_alpha),
+                    );
+                }
 
                 // Subtle directional swipe cue when dragging horizontally
                 let cue_alpha =
@@ -1844,16 +2128,28 @@ pub fn floating_bottom_dock(
                         pos2(mini_rect.left() + 18.0, mini_rect.bottom() - 15.0),
                         pos2(mini_rect.right() - 18.0, mini_rect.bottom() - 4.5),
                     );
-                    let mut track_seed: u64 = 0xcbf29ce484222325;
-                    for &b in track.id.as_bytes() {
-                        track_seed ^= b as u64;
-                        track_seed = track_seed.wrapping_mul(0x100000001b3);
-                    }
-                    paint_acoustic_waveform_progress(
+                    let (wave_seed, wave_prog, wave_v_scale) = if active_scrub_ms.is_none()
+                        && scrub_expand <= 0.05
+                        && let (Some(vtr), Some(el)) = (automix_tr.as_ref(), automix_elapsed)
+                    {
+                        let wm = automix_waveform_morph_state(el);
+                        if wm.use_incoming {
+                            (track_waveform_seed(&track.id), prog, wm.vertical_scale)
+                        } else {
+                            (
+                                track_waveform_seed(&vtr.from_track.id),
+                                vtr.from_progress,
+                                wm.vertical_scale,
+                            )
+                        }
+                    } else {
+                        (track_waveform_seed(&track.id), prog, 1.0)
+                    };
+                    paint_acoustic_waveform_progress_scaled(
                         ui.painter(),
                         wave_rect,
-                        track_seed,
-                        prog,
+                        wave_seed,
+                        wave_prog,
                         play_energy,
                         wave_phase,
                         theme.primary.gamma_multiply(mini_alpha),
@@ -1862,6 +2158,7 @@ pub fn floating_bottom_dock(
                             .gamma_multiply((if theme.dark { 0.24 } else { 0.19 }) * mini_alpha),
                         theme.primary.gamma_multiply(mini_alpha),
                         scrub_expand,
+                        wave_v_scale,
                     );
                 }
 

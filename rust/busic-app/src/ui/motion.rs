@@ -258,3 +258,158 @@ pub fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
         ),
     )
 }
+
+/// Duration (seconds) of the optical dissolve on artwork and track metadata during AutoMix handoff.
+pub const AUTOMIX_DISSOLVE_DURATION_S: f32 = 0.88;
+/// Duration (seconds) of the vertical collapse-to-line and re-expand waveform transition.
+pub const AUTOMIX_WAVEFORM_DURATION_S: f32 = 0.84;
+/// Total lifetime (seconds) of `AutoMixVisualTransition` before returning to steady-state rendering.
+pub const AUTOMIX_VISUAL_TOTAL_DURATION_S: f32 = 0.92;
+
+/// Normalized optical cross-dissolve weights shared across album artwork and title/artist/album text.
+#[derive(Debug, Clone, Copy)]
+pub struct DissolveWeights {
+    pub progress: f32,
+    pub out_sharp: f32,
+    pub out_blur: f32,
+    pub in_blur: f32,
+    pub in_sharp: f32,
+    pub out_zoom: f32,
+    pub in_zoom: f32,
+    pub out_title_alpha: f32,
+    pub out_title_blur: f32,
+    pub in_title_alpha: f32,
+    pub in_title_blur: f32,
+    pub out_sub_alpha: f32,
+    pub out_sub_blur: f32,
+    pub in_sub_alpha: f32,
+    pub in_sub_blur: f32,
+}
+
+#[inline]
+fn text_dissolve_pair(v: f32) -> (f32, f32, f32, f32) {
+    let out_alpha = 1.0 - smoothstep(0.0, 0.52, v);
+    let out_blur = smoothstep(0.0, 0.52, v);
+    let in_alpha = smoothstep(0.28, 0.94, v);
+    let in_blur = 1.0 - smoothstep(0.28, 0.96, v);
+    (out_alpha, out_blur, in_alpha, in_blur)
+}
+
+/// Evaluates optical dissolve weights for an AutoMix automatic track switch at `elapsed_s`.
+pub fn automix_dissolve_weights(elapsed_s: f32) -> DissolveWeights {
+    let u = (elapsed_s / AUTOMIX_DISSOLVE_DURATION_S).clamp(0.0, 1.0);
+    let sub_u = ((u - 0.06) / 0.94).clamp(0.0, 1.0);
+    let (out_title_alpha, out_title_blur, in_title_alpha, in_title_blur) = text_dissolve_pair(u);
+    let (out_sub_alpha, out_sub_blur, in_sub_alpha, in_sub_blur) = text_dissolve_pair(sub_u);
+    DissolveWeights {
+        progress: u,
+        out_sharp: 1.0 - smoothstep(0.0, 0.50, u),
+        out_blur: 1.0 - smoothstep(0.18, 0.78, u),
+        in_blur: smoothstep(0.14, 0.62, u),
+        in_sharp: smoothstep(0.32, 0.96, u),
+        out_zoom: 1.0 + 0.065 * smoothstep(0.0, 0.78, u),
+        in_zoom: 1.0 + 0.075 * (1.0 - smoothstep(0.18, 1.0, u)),
+        out_title_alpha,
+        out_title_blur,
+        in_title_alpha,
+        in_title_blur,
+        out_sub_alpha,
+        out_sub_blur,
+        in_sub_alpha,
+        in_sub_blur,
+    }
+}
+
+/// Vertical collapse-to-line -> swap -> re-expand state for the acoustic waveform progress bar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaveformMorphState {
+    /// `false` while collapsing the outgoing track's waveform; `true` after swapping at the flat line.
+    pub use_incoming: bool,
+    /// Vertical amplitude multiplier: `1.0` -> `0.0` (single flat line) -> `1.0` (gentle elastic settle).
+    pub vertical_scale: f32,
+}
+
+/// Evaluates the acoustic waveform vertical collapse-and-expand curve at `elapsed_s`.
+pub fn automix_waveform_morph_state(elapsed_s: f32) -> WaveformMorphState {
+    const COLLAPSE_END: f32 = 0.40;
+    const SWAP_POINT: f32 = 0.44;
+    const HOLD_END: f32 = 0.48;
+
+    let w = (elapsed_s / AUTOMIX_WAVEFORM_DURATION_S).clamp(0.0, 1.0);
+    let use_incoming = w >= SWAP_POINT;
+    let vertical_scale = if w < COLLAPSE_END {
+        1.0 - smoothstep(0.0, COLLAPSE_END, w)
+    } else if w <= HOLD_END {
+        0.0
+    } else {
+        let p = ((w - HOLD_END) / (1.0 - HOLD_END)).clamp(0.0, 1.0);
+        let base = 1.0 - (1.0 - p).powi(3);
+        let bloom = 1.0 + 0.14 * (p * std::f32::consts::PI).sin() * (1.0 - p);
+        (base * bloom).clamp(0.0, 1.08)
+    };
+    WaveformMorphState {
+        use_incoming,
+        vertical_scale,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automix_dissolve_weights_match_exact_endpoints_and_stay_bounded() {
+        let start = automix_dissolve_weights(0.0);
+        assert_eq!(start.out_sharp, 1.0);
+        assert_eq!(start.out_blur, 1.0);
+        assert_eq!(start.in_blur, 0.0);
+        assert_eq!(start.in_sharp, 0.0);
+        assert_eq!(start.out_zoom, 1.0);
+        assert_eq!(start.out_title_alpha, 1.0);
+        assert_eq!(start.out_title_blur, 0.0);
+        assert_eq!(start.in_title_alpha, 0.0);
+
+        let mid = automix_dissolve_weights(AUTOMIX_DISSOLVE_DURATION_S * 0.5);
+        assert!(mid.out_sharp < 0.05);
+        assert!(mid.out_blur > 0.0 && mid.in_blur > 0.0);
+        assert!(mid.in_sharp > 0.0 && mid.in_sharp < 1.0);
+
+        let end = automix_dissolve_weights(AUTOMIX_DISSOLVE_DURATION_S * 2.0);
+        assert_eq!(end.out_sharp, 0.0);
+        assert_eq!(end.out_blur, 0.0);
+        assert_eq!(end.in_sharp, 1.0);
+        assert_eq!(end.in_zoom, 1.0);
+        assert_eq!(end.out_title_alpha, 0.0);
+        assert_eq!(end.in_title_alpha, 1.0);
+        assert_eq!(end.in_title_blur, 0.0);
+        assert_eq!(end.in_sub_alpha, 1.0);
+        assert_eq!(end.in_sub_blur, 0.0);
+    }
+
+    #[test]
+    fn automix_waveform_morph_collapses_to_flat_line_swaps_and_reexpands() {
+        let s0 = automix_waveform_morph_state(0.0);
+        assert!(!s0.use_incoming);
+        assert_eq!(s0.vertical_scale, 1.0);
+
+        let collapse_mid = automix_waveform_morph_state(AUTOMIX_WAVEFORM_DURATION_S * 0.2);
+        assert!(!collapse_mid.use_incoming);
+        assert!(collapse_mid.vertical_scale > 0.2 && collapse_mid.vertical_scale < 0.8);
+
+        let hold_before_swap = automix_waveform_morph_state(AUTOMIX_WAVEFORM_DURATION_S * 0.42);
+        assert!(!hold_before_swap.use_incoming);
+        assert_eq!(hold_before_swap.vertical_scale, 0.0);
+
+        let hold_after_swap = automix_waveform_morph_state(AUTOMIX_WAVEFORM_DURATION_S * 0.46);
+        assert!(hold_after_swap.use_incoming);
+        assert_eq!(hold_after_swap.vertical_scale, 0.0);
+
+        let expand_mid = automix_waveform_morph_state(AUTOMIX_WAVEFORM_DURATION_S * 0.72);
+        assert!(expand_mid.use_incoming);
+        assert!(expand_mid.vertical_scale > 0.5);
+
+        let end = automix_waveform_morph_state(AUTOMIX_WAVEFORM_DURATION_S);
+        assert!(end.use_incoming);
+        assert!((end.vertical_scale - 1.0).abs() < 1e-5);
+    }
+}
