@@ -8,7 +8,7 @@ use ort::value::{TensorElementType, TensorRef, ValueType};
 
 static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
 
-fn ort_environment() -> Result<&'static Environment, String> {
+pub(crate) fn ort_environment() -> Result<&'static Environment, String> {
     let res = ORT_ENV.get_or_init(|| {
         // Resolve the ONNX Runtime dynamic library path cleanly per platform.
         let candidates: Vec<String> = {

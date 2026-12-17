@@ -63,6 +63,9 @@ pub struct BreezeStemProcessor {
     fade_step: f32,
     vocal_gain: f32,
     accompaniment_gain: f32,
+    /// Optional AutoMix gain override `(vocal, accompaniment)` used only while the user's
+    /// manual `LiveStemController` separation is disabled, so UI status badges stay untouched.
+    automix_override: Option<(f32, f32)>,
 }
 
 impl BreezeStemProcessor {
@@ -77,7 +80,25 @@ impl BreezeStemProcessor {
             fade_step: 1.0 / (44_100.0 * 0.020),
             vocal_gain: 1.0,
             accompaniment_gain: 1.0,
+            automix_override: None,
         }
+    }
+
+    pub fn has_model(&self) -> bool {
+        self.model.is_some()
+    }
+
+    /// Installs a `BreezeModel` created on a background thread so real-time transitions can
+    /// activate vocal ducking without blocking the audio worker to compile the ONNX graph.
+    pub fn install_preloaded_model(&mut self, model: BreezeModel) {
+        if self.model.is_none() {
+            self.model = Some(model);
+            self.failed = false;
+        }
+    }
+
+    pub fn set_automix_override(&mut self, gains: Option<(f32, f32)>) {
+        self.automix_override = gains.map(|(v, a)| (v.clamp(0.0, 1.5), a.clamp(0.0, 1.5)));
     }
 
     pub fn configure(&mut self, sample_rate: u32) {
@@ -122,7 +143,8 @@ impl BreezeStemProcessor {
         let total_frames = input.len() / 2;
 
         while offset_frames < total_frames {
-            let config = LiveStemController::global().desired_config();
+            let user_config = LiveStemController::global().desired_config();
+            let config = effective_stem_config(user_config, self.automix_override);
             if !config.enabled {
                 self.failed = false;
             }
@@ -133,17 +155,19 @@ impl BreezeStemProcessor {
                 && ((config.vocal_gain - 1.0).abs() > 1e-4
                     || (config.accompaniment_gain - 1.0).abs() > 1e-4)
             {
-                LiveStemController::global().publish_status(StemEngineStatus::Buffering);
+                if user_config.enabled {
+                    LiveStemController::global().publish_status(StemEngineStatus::Buffering);
+                }
                 match self.ensure_model_and_stream() {
                     Ok(()) => {}
                     Err(err) => {
-                        self.fail_breeze(&err);
+                        self.fail_breeze(&err, user_config.enabled);
                     }
                 }
             }
 
             if self.stream.is_none() {
-                if !self.failed {
+                if !self.failed || !user_config.enabled {
                     LiveStemController::global().publish_status(StemEngineStatus::Idle);
                 }
                 out.extend_from_slice(&input[offset_frames * 2..]);
@@ -203,7 +227,7 @@ impl BreezeStemProcessor {
                         }
                         self.stream = Some(active);
                     }
-                    LiveStemController::global().publish_status(if config.enabled {
+                    LiveStemController::global().publish_status(if user_config.enabled {
                         StemEngineStatus::Active
                     } else {
                         StemEngineStatus::Idle
@@ -212,7 +236,7 @@ impl BreezeStemProcessor {
                 Ok(None) => {}
                 Err(err) => {
                     let active = self.stream.take();
-                    self.fail_breeze(&err);
+                    self.fail_breeze(&err, user_config.enabled);
                     if let Some(active) = active {
                         write_pending_dry(out, &active);
                     }
@@ -226,7 +250,8 @@ impl BreezeStemProcessor {
         let Some(mut active) = self.stream.take() else {
             return;
         };
-        let config = LiveStemController::global().desired_config();
+        let user_config = LiveStemController::global().desired_config();
+        let config = effective_stem_config(user_config, self.automix_override);
         let rate = active.sample_rate();
         while active.buffered_frames() > 0 {
             let Some(model) = self.model.as_mut() else {
@@ -240,14 +265,14 @@ impl BreezeStemProcessor {
                 }
                 Ok(None) => {}
                 Err(err) => {
-                    self.fail_breeze(&err);
+                    self.fail_breeze(&err, user_config.enabled);
                     write_pending_dry(out, &active);
                     break;
                 }
             }
         }
-        if !self.failed {
-            LiveStemController::global().publish_status(if config.enabled {
+        if !self.failed || !user_config.enabled {
+            LiveStemController::global().publish_status(if user_config.enabled {
                 StemEngineStatus::Active
             } else {
                 StemEngineStatus::Idle
@@ -316,14 +341,37 @@ impl BreezeStemProcessor {
         self.failed = false;
         self.vocal_gain = 1.0;
         self.accompaniment_gain = 1.0;
+        self.automix_override = None;
     }
 
-    fn fail_breeze(&mut self, err: &str) {
+    fn fail_breeze(&mut self, err: &str, report_to_ui: bool) {
         log::warn!("Breeze processing failed; falling back to original mix: {err}");
         self.clear_stream();
         self.failed = true;
         self.model = None;
-        LiveStemController::global().publish_status(StemEngineStatus::Failed);
+        LiveStemController::global().publish_status(if report_to_ui {
+            StemEngineStatus::Failed
+        } else {
+            StemEngineStatus::Idle
+        });
+    }
+}
+
+#[inline]
+fn effective_stem_config(
+    user: StemSeparationConfig,
+    automix_override: Option<(f32, f32)>,
+) -> StemSeparationConfig {
+    if user.enabled {
+        user
+    } else if let Some((vocal_gain, accompaniment_gain)) = automix_override {
+        StemSeparationConfig {
+            enabled: true,
+            vocal_gain,
+            accompaniment_gain,
+        }
+    } else {
+        user
     }
 }
 

@@ -9,3 +9,4 @@ pub use breeze::{
     pcm16_to_float_sample,
 };
 pub use engine::{BusicAudioEngine, ContentOpener, EngineEvent, EventWaker, PlaybackSnapshot};
+pub use transition::{AutoMixModelLoaders, TransitionInfo, TransitionStyle};

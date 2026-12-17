@@ -1092,16 +1092,20 @@ pub enum OpenSourceComponent {
     Resvg,
     Symphonia,
     OnnxRuntime,
+    BeatThis,
+    SKey,
     AndroidGameActivity,
 }
 
 impl OpenSourceComponent {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Egui,
         Self::IconPark,
         Self::Resvg,
         Self::Symphonia,
         Self::OnnxRuntime,
+        Self::BeatThis,
+        Self::SKey,
         Self::AndroidGameActivity,
     ];
 
@@ -1112,6 +1116,8 @@ impl OpenSourceComponent {
             Self::Resvg => "resvg & tiny-skia",
             Self::Symphonia => "Symphonia",
             Self::OnnxRuntime => "ONNX Runtime & ort",
+            Self::BeatThis => "Beat This! (CPJKU)",
+            Self::SKey => "S-KEY (Deezer)",
             Self::AndroidGameActivity => "AndroidX GameActivity & android-activity",
         }
     }
@@ -1123,6 +1129,8 @@ impl OpenSourceComponent {
             Self::Resvg => "MPL-2.0 / BSD-3-Clause",
             Self::Symphonia => "Mozilla Public License 2.0",
             Self::OnnxRuntime => "MIT License",
+            Self::BeatThis => "MIT License",
+            Self::SKey => "MIT License",
             Self::AndroidGameActivity => "Apache License 2.0",
         }
     }
@@ -1143,6 +1151,12 @@ impl OpenSourceComponent {
             }
             Self::OnnxRuntime => {
                 "MIT License\n\nCopyright (c) Microsoft Corporation.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+            }
+            Self::BeatThis => {
+                "Beat This! — Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria.\n\nLicensed under the MIT License.\n\nhttps://github.com/CPJKU/beat_this"
+            }
+            Self::SKey => {
+                "S-KEY — Copyright (c) 2019-present, Deezer SA.\n\nLicensed under the MIT License.\n\nhttps://github.com/deezer/skey"
             }
             Self::AndroidGameActivity => {
                 "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License.\n\nhttp://www.apache.org/licenses/LICENSE-2.0"

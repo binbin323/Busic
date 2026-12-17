@@ -167,7 +167,10 @@ pub trait PlatformBridge: Send + Sync {
     fn scan_local_audio(&self) -> Vec<AudioTrack>;
     fn open_content_file(&self, uri: &str) -> Result<File, String>;
     fn read_embedded_artwork(&self, uri: &str) -> Option<Vec<u8>>;
-    fn load_breeze_model_bytes(&self) -> Result<Vec<u8>, String>;
+    fn load_asset_bytes(&self, rel_path: &str) -> Result<Vec<u8>, String>;
+    fn load_breeze_model_bytes(&self) -> Result<Vec<u8>, String> {
+        self.load_asset_bytes("sing/mss-model.onnx")
+    }
 
     fn save_qr_to_gallery(&self, png_bytes: &[u8], prefix: &str) -> Option<String>;
     fn delete_saved_qr(&self, uri: &str);

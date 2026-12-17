@@ -1978,14 +1978,15 @@ pub fn show_settings(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                     );
 
                     let lbl_seamless = state
-                        .t("无缝过渡与 DJ 混音", "Seamless DJ Transitions")
+                        .t("AutoMix 无缝混音", "AutoMix Transitions")
                         .to_string();
                     let desc_seamless = state
                         .t(
-                            "提前分析节拍并在歌曲之间平滑混音",
-                            "Analyze beats and mix tracks smoothly",
+                            "基于节拍、调性与人声模型的 DJ 级平滑混音",
+                            "Beat, key & vocal-aware DJ transitions",
                         )
                         .to_string();
+                    let mut seamless_enabled = state.settings.seamless_transition;
                     if segmented_toggle_row(
                         ui,
                         2,
@@ -1995,13 +1996,11 @@ pub fn show_settings(ui: &mut Ui, state: &mut BusicState, theme: &BusicTheme) {
                         theme.on_tertiary_container,
                         &lbl_seamless,
                         &desc_seamless,
-                        &mut state.settings.seamless_transition,
+                        &mut seamless_enabled,
                         theme,
                         &mut state.state_dirty,
                     ) {
-                        state
-                            .engine
-                            .set_seamless_transition(state.settings.seamless_transition);
+                        state.set_seamless_transition(seamless_enabled);
                     }
 
                     let lbl_preview = state

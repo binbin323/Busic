@@ -4,8 +4,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use busic_audio::{
-    BusicAudioEngine, ContentOpener, EngineEvent, LiveStemController, ModelBytesLoader,
-    PlaybackSnapshot,
+    AutoMixModelLoaders, BusicAudioEngine, ContentOpener, EngineEvent, LiveStemController,
+    ModelBytesLoader, PlaybackSnapshot, TransitionInfo,
 };
 use busic_core::i18n::{AppLanguageOption, Lang};
 use busic_core::lyrics::LyricsRepository;
@@ -337,6 +337,26 @@ impl Default for QqLoginUiState {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct ActiveTransition {
+    pub info: TransitionInfo,
+    pub started_at: Instant,
+    pub until: Instant,
+}
+
+impl ActiveTransition {
+    pub fn progress(&self, now: Instant) -> f32 {
+        let total = self
+            .until
+            .saturating_duration_since(self.started_at)
+            .as_secs_f32();
+        if total <= 1e-4 {
+            return 1.0;
+        }
+        (now.saturating_duration_since(self.started_at).as_secs_f32() / total).clamp(0.0, 1.0)
+    }
+}
+
 pub struct BusicState {
     pub platform: SharedPlatform,
     pub persistence: BusicPersistence,
@@ -452,7 +472,7 @@ pub struct BusicState {
     pub stem_status: StemEngineStatus,
     pub sleep_timer: SleepTimerState,
     pub sleep_timer_end: Option<Instant>,
-    pub transition_notice_until: Option<Instant>,
+    pub active_transition: Option<ActiveTransition>,
 
     pub current_lyrics_track_id: Option<String>,
     pub current_lyrics: Option<ParsedLyrics>,
@@ -507,9 +527,24 @@ impl BusicState {
         let breeze_loader: ModelBytesLoader =
             Arc::new(move || breeze_platform.load_breeze_model_bytes());
 
+        let beat_platform = platform.clone();
+        let beat_loader: ModelBytesLoader =
+            Arc::new(move || beat_platform.load_asset_bytes("automix/beat-this-small0-int8.onnx"));
+
+        let key_platform = platform.clone();
+        let key_loader: ModelBytesLoader =
+            Arc::new(move || key_platform.load_asset_bytes("automix/skey.onnx"));
+
+        let automix_loaders = AutoMixModelLoaders {
+            beat_this: Some(beat_loader),
+            skey: Some(key_loader),
+            breeze: Some(breeze_loader.clone()),
+        };
+
         let engine = BusicAudioEngine::start(
             Some(content_opener),
             Some(breeze_loader),
+            automix_loaders,
             persisted.settings.netease_quality,
         );
         engine.set_event_waker(Arc::new(crate::platform::request_ui_repaint));
@@ -657,7 +692,7 @@ impl BusicState {
             stem_status: StemEngineStatus::Idle,
             sleep_timer: SleepTimerState::default(),
             sleep_timer_end: None,
-            transition_notice_until: None,
+            active_transition: None,
             current_lyrics_track_id: None,
             current_lyrics: None,
             lyrics_loading: false,
@@ -1598,6 +1633,9 @@ impl BusicState {
 
     pub fn set_seamless_transition(&mut self, enabled: bool) {
         self.settings.seamless_transition = enabled;
+        if !enabled {
+            self.active_transition = None;
+        }
         self.engine.set_seamless_transition(enabled);
         self.mark_dirty();
     }
@@ -2306,6 +2344,7 @@ impl BusicState {
                     track,
                     auto_transition,
                 } => {
+                    self.active_transition = None;
                     self.record_recent(&track.id);
                     self.ensure_lyrics_for_track(&track, false);
                     if auto_transition && self.sleep_timer.stop_after_current_track {
@@ -2320,8 +2359,18 @@ impl BusicState {
                         );
                     }
                 }
-                EngineEvent::TransitionStarted => {
-                    self.transition_notice_until = Some(Instant::now() + Duration::from_secs(8));
+                EngineEvent::TransitionStarted(info) => {
+                    let now = Instant::now();
+                    let dur = Duration::from_millis(info.duration_ms.max(200));
+                    self.active_transition = Some(ActiveTransition {
+                        info,
+                        started_at: now,
+                        until: now + dur,
+                    });
+                    ctx.request_repaint();
+                }
+                EngineEvent::TransitionEnded => {
+                    self.active_transition = None;
                     ctx.request_repaint();
                 }
                 EngineEvent::PlaybackStateChanged { .. } => {}
@@ -2334,6 +2383,12 @@ impl BusicState {
         if let Some(track) = self.playback.current_track.clone() {
             if self.current_lyrics_track_id.as_deref() != Some(&track.id) {
                 self.ensure_lyrics_for_track(&track, false);
+            }
+        }
+
+        if let Some(tr) = &self.active_transition {
+            if self.playback.is_playing && Instant::now() >= tr.until + Duration::from_millis(400) {
+                self.active_transition = None;
             }
         }
 

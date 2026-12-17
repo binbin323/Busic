@@ -221,16 +221,16 @@ impl PlatformBridge for AndroidPlatform {
         .flatten()
     }
 
-    fn load_breeze_model_bytes(&self) -> Result<Vec<u8>, String> {
+    fn load_asset_bytes(&self, rel_path: &str) -> Result<Vec<u8>, String> {
         let assets = self.app.asset_manager();
-        let path = CString::new("sing/mss-model.onnx").map_err(|e| e.to_string())?;
+        let path = CString::new(rel_path).map_err(|e| e.to_string())?;
         let mut asset = assets
             .open(&path)
-            .ok_or_else(|| "Missing APK asset sing/mss-model.onnx".to_string())?;
+            .ok_or_else(|| format!("Missing APK asset {rel_path}"))?;
         let mut bytes = Vec::with_capacity(asset.length());
         asset
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("Failed to read sing/mss-model.onnx: {e}"))?;
+            .map_err(|e| format!("Failed to read {rel_path}: {e}"))?;
         Ok(bytes)
     }
 

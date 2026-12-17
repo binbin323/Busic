@@ -1648,20 +1648,26 @@ fn paint_cover_bottom_deck(
 
     y += header_h + 10.0;
 
-    if state
-        .transition_notice_until
-        .is_some_and(|until| until > std::time::Instant::now())
-    {
-        let remaining = state
-            .transition_notice_until
-            .and_then(|until| until.checked_duration_since(std::time::Instant::now()))
-            .unwrap_or_default();
-        if remaining.as_millis() > 0 {
-            ctx.request_repaint();
+    if let Some(tr_state) = &state.active_transition {
+        let now = std::time::Instant::now();
+        let remaining = tr_state.until.saturating_duration_since(now);
+        let progress = tr_state.progress(now);
+        if state.playback.is_playing && !remaining.is_zero() {
+            ctx.request_repaint_after(remaining.min(std::time::Duration::from_millis(80)));
         }
+        let info = &tr_state.info;
         let tr = Rect::from_min_size(pos2(deck_rect.left(), y), vec2(avail_w, 28.0));
         ui.painter()
             .rect_filled(tr, CornerRadius::same(14), sc.pill_bg);
+        if progress > 0.01 {
+            let fill_w = (tr.width() * progress).clamp(16.0_f32.min(tr.width()), tr.width());
+            let fill_rect = Rect::from_min_size(tr.min, vec2(fill_w, tr.height()));
+            ui.painter().rect_filled(
+                fill_rect,
+                CornerRadius::same(14),
+                sc.accent.gamma_multiply(if sc.dark { 0.28 } else { 0.18 }),
+            );
+        }
         paint_icon(
             ui.painter(),
             pos2(tr.left() + 14.0, tr.center().y),
@@ -1669,11 +1675,38 @@ fn paint_cover_bottom_deck(
             Icon::MusicNote,
             sc.accent,
         );
+        let mut label = String::from(match info.style {
+            busic_audio::TransitionStyle::StemVocal => state.t("AutoMix 人声避让", "AutoMix Vocal"),
+            busic_audio::TransitionStyle::BeatMatch => state.t("AutoMix 节拍对齐", "AutoMix Beat"),
+            busic_audio::TransitionStyle::PhraseFade => state.t("AutoMix 平滑过渡", "AutoMix Fade"),
+            busic_audio::TransitionStyle::Gapless => state.t("无缝衔接", "Gapless"),
+        });
+        if info.beat_matched {
+            if let Some(bpm) = info.from_bpm.or(info.to_bpm) {
+                label.push_str(&format!(" · {:.0} BPM", bpm.round()));
+            }
+        }
+        if let (Some(k1), Some(k2)) = (&info.from_key, &info.to_key) {
+            if k1 == k2 {
+                label.push_str(&format!(" · {k1}"));
+            } else {
+                label.push_str(&format!(" · {k1}→{k2}"));
+            }
+        }
+        if !info.next_title.is_empty() {
+            label.push_str(&format!(" · {}", info.next_title));
+        }
+        let clipped = truncate_to_width(
+            ui.painter(),
+            &label,
+            font_medium(12.0),
+            (avail_w - 38.0).max(60.0),
+        );
         paint_medium_text(
             ui.painter(),
             pos2(tr.left() + 27.0, tr.center().y),
             Align2::LEFT_CENTER,
-            state.t("正在无缝混音", "Mixing next track"),
+            &clipped,
             12.0,
             sc.ink,
         );

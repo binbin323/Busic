@@ -1,34 +1,36 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-/// Interleaved stereo `f32` ring buffer bridging the decoder thread and the real-time audio callback.
+/// Wait-free single-producer single-consumer (SPSC) interleaved stereo `f32` ring buffer
+/// bridging `AudioWorker` and the real-time AAudio / cpal output callback with zero mutex
+/// contention (preventing priority-inversion silence dropouts during AutoMix transitions).
 pub struct AudioRingBuffer {
-    inner: Mutex<RingInner>,
+    buf: Box<[AtomicU32]>,
+    cap_samples: u64,
+    read_idx: AtomicU64,
+    write_idx: AtomicU64,
+    clear_target: AtomicU64,
     playing: AtomicBool,
     frames_consumed: AtomicU64,
-    volume_bits: AtomicU64,
-}
-
-struct RingInner {
-    buf: Vec<f32>,
-    read_pos: usize,
-    write_pos: usize,
-    len: usize,
+    underrun_count: AtomicU64,
+    volume_bits: AtomicU32,
 }
 
 impl AudioRingBuffer {
     pub fn new(capacity_frames: usize) -> Arc<Self> {
         let cap_samples = capacity_frames.max(4096) * 2;
+        let mut vec = Vec::with_capacity(cap_samples);
+        vec.resize_with(cap_samples, || AtomicU32::new(0));
         Arc::new(Self {
-            inner: Mutex::new(RingInner {
-                buf: vec![0.0; cap_samples],
-                read_pos: 0,
-                write_pos: 0,
-                len: 0,
-            }),
+            buf: vec.into_boxed_slice(),
+            cap_samples: cap_samples as u64,
+            read_idx: AtomicU64::new(0),
+            write_idx: AtomicU64::new(0),
+            clear_target: AtomicU64::new(0),
             playing: AtomicBool::new(false),
             frames_consumed: AtomicU64::new(0),
-            volume_bits: AtomicU64::new(1.0f32.to_bits() as u64),
+            underrun_count: AtomicU64::new(0),
+            volume_bits: AtomicU32::new(1.0f32.to_bits()),
         })
     }
 
@@ -42,11 +44,11 @@ impl AudioRingBuffer {
 
     pub fn set_volume(&self, volume: f32) {
         self.volume_bits
-            .store(volume.clamp(0.0, 1.0).to_bits() as u64, Ordering::Relaxed);
+            .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
 
     pub fn volume(&self) -> f32 {
-        f32::from_bits(self.volume_bits.load(Ordering::Relaxed) as u32)
+        f32::from_bits(self.volume_bits.load(Ordering::Relaxed))
     }
 
     pub fn frames_consumed(&self) -> u64 {
@@ -57,97 +59,115 @@ impl AudioRingBuffer {
         self.frames_consumed.store(frames, Ordering::Release);
     }
 
+    pub fn underrun_count(&self) -> u64 {
+        self.underrun_count.load(Ordering::Relaxed)
+    }
+
+    /// Producer-side logical clear; the consumer snaps `read_idx` forward to `clear_target`
+    /// on its next callback without blocking or racing on in-flight reads.
     pub fn clear(&self) {
-        if let Ok(mut g) = self.inner.lock() {
-            g.read_pos = 0;
-            g.write_pos = 0;
-            g.len = 0;
-        }
+        let w = self.write_idx.load(Ordering::Relaxed);
+        self.clear_target.store(w, Ordering::Release);
     }
 
     pub fn available_frames_to_write(&self) -> usize {
-        self.inner
-            .lock()
-            .map(|g| (g.buf.len() - g.len) / 2)
-            .unwrap_or(0)
+        let w = self.write_idx.load(Ordering::Relaxed);
+        let r = self.read_idx.load(Ordering::Acquire);
+        (self.cap_samples.saturating_sub(w.saturating_sub(r)) / 2) as usize
     }
 
     pub fn buffered_frames(&self) -> usize {
-        self.inner.lock().map(|g| g.len / 2).unwrap_or(0)
+        let w = self.write_idx.load(Ordering::Acquire);
+        let r = self
+            .read_idx
+            .load(Ordering::Acquire)
+            .max(self.clear_target.load(Ordering::Acquire));
+        (w.saturating_sub(r) / 2) as usize
     }
 
-    /// Writes as many stereo interleaved samples as fit; returns number of f32 samples written (always even).
+    /// Writes as many stereo interleaved samples as fit; returns number of `f32` samples written (always even).
     pub fn push_stereo(&self, samples: &[f32]) -> usize {
         let even_len = samples.len() & !1;
         if even_len == 0 {
             return 0;
         }
-        let Ok(mut g) = self.inner.lock() else {
-            return 0;
-        };
-        let cap = g.buf.len();
-        let free = (cap - g.len) & !1;
+        let w = self.write_idx.load(Ordering::Relaxed);
+        let r = self.read_idx.load(Ordering::Acquire);
+        let free = (self.cap_samples.saturating_sub(w.saturating_sub(r)) as usize) & !1;
         let to_write = even_len.min(free);
         if to_write == 0 {
             return 0;
         }
-        let first = (cap - g.write_pos).min(to_write);
-        let wp = g.write_pos;
-        g.buf[wp..wp + first].copy_from_slice(&samples[..first]);
-        let rem = to_write - first;
-        if rem > 0 {
-            g.buf[..rem].copy_from_slice(&samples[first..to_write]);
+        let cap = self.buf.len();
+        let mut wp = (w % self.cap_samples) as usize;
+        for &s in &samples[..to_write] {
+            self.buf[wp].store(s.to_bits(), Ordering::Relaxed);
+            wp += 1;
+            if wp == cap {
+                wp = 0;
+            }
         }
-        g.write_pos = (wp + to_write) % cap;
-        g.len += to_write;
+        self.write_idx.store(w + to_write as u64, Ordering::Release);
         to_write
     }
 
-    /// Real-time callback read: fills `out` (interleaved with `channels` channels) without blocking.
+    /// Real-time wait-free callback read: fills `out` (interleaved with `channels` channels).
     pub fn pull_interleaved(&self, out: &mut [f32], channels: usize) {
+        let mut r = self.read_idx.load(Ordering::Relaxed);
+        let ct = self.clear_target.load(Ordering::Acquire);
+        if ct > r {
+            r = ct;
+            self.read_idx.store(r, Ordering::Release);
+        }
         if !self.is_playing() || channels == 0 {
             out.fill(0.0);
             return;
         }
-        let vol = self.volume();
-        let Ok(mut g) = self.inner.try_lock() else {
-            out.fill(0.0);
-            return;
-        };
+        let w = self.write_idx.load(Ordering::Acquire);
         let frames_needed = out.len() / channels;
-        let avail_frames = g.len / 2;
+        let avail_frames = (w.saturating_sub(r) / 2) as usize;
         let frames_to_read = frames_needed.min(avail_frames);
-        let cap = g.buf.len();
+        let vol = self.volume();
+        let cap = self.buf.len();
+        let mut rp = (r % self.cap_samples) as usize;
 
         for frame in 0..frames_to_read {
-            let l = g.buf[g.read_pos] * vol;
-            let r_idx = (g.read_pos + 1) % cap;
-            let r = g.buf[r_idx] * vol;
-            g.read_pos = (g.read_pos + 2) % cap;
+            let l = f32::from_bits(self.buf[rp].load(Ordering::Relaxed)) * vol;
+            rp += 1;
+            if rp == cap {
+                rp = 0;
+            }
+            let r_sample = f32::from_bits(self.buf[rp].load(Ordering::Relaxed)) * vol;
+            rp += 1;
+            if rp == cap {
+                rp = 0;
+            }
 
             let base = frame * channels;
             match channels {
-                1 => out[base] = (l + r) * 0.5,
+                1 => out[base] = (l + r_sample) * 0.5,
                 2 => {
                     out[base] = l;
-                    out[base + 1] = r;
+                    out[base + 1] = r_sample;
                 }
                 n => {
                     out[base] = l;
-                    out[base + 1] = r;
+                    out[base + 1] = r_sample;
                     for c in 2..n {
                         out[base + c] = 0.0;
                     }
                 }
             }
         }
-        g.len -= frames_to_read * 2;
-        if frames_to_read < frames_needed {
-            out[frames_to_read * channels..].fill(0.0);
-        }
         if frames_to_read > 0 {
+            self.read_idx
+                .store(r + (frames_to_read * 2) as u64, Ordering::Release);
             self.frames_consumed
                 .fetch_add(frames_to_read as u64, Ordering::Release);
+        }
+        if frames_to_read < frames_needed {
+            out[frames_to_read * channels..].fill(0.0);
+            self.underrun_count.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -172,7 +192,7 @@ mod platform {
 
     impl AudioOutput {
         pub fn open(preferred_sample_rate: u32) -> Result<Self, String> {
-            let ring = AudioRingBuffer::new(preferred_sample_rate.max(44_100) as usize);
+            let ring = AudioRingBuffer::new((preferred_sample_rate.max(48_000) as usize * 3) / 2);
             let cb_ring = Arc::clone(&ring);
 
             let mut builder = AudioStreamBuilder::new()
@@ -250,7 +270,7 @@ mod platform {
 
     impl AudioOutput {
         pub fn open(preferred_sample_rate: u32) -> Result<Self, String> {
-            let ring = AudioRingBuffer::new(preferred_sample_rate.max(48_000) as usize);
+            let ring = AudioRingBuffer::new((preferred_sample_rate.max(48_000) as usize * 3) / 2);
             let host = cpal::default_host();
             let Some(device) = host.default_output_device() else {
                 log::warn!("No default audio output device; running in silent fallback mode");
@@ -342,3 +362,36 @@ mod platform {
 }
 
 pub use platform::AudioOutput;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_free_ring_wraps_clears_and_counts_underruns() {
+        let ring = AudioRingBuffer::new(4096);
+        ring.set_playing(true);
+
+        // Push & pull across wrap-around boundary.
+        let chunk: Vec<f32> = (0..6000).map(|i| (i as f32) * 0.0001).collect();
+        assert_eq!(ring.push_stereo(&chunk), 6000);
+        assert_eq!(ring.buffered_frames(), 3000);
+        let mut out = vec![0.0f32; 4000];
+        ring.pull_interleaved(&mut out, 2);
+        assert!((out[0] - chunk[0]).abs() < 1e-6);
+        assert!((out[3999] - chunk[3999]).abs() < 1e-6);
+        assert_eq!(ring.underrun_count(), 0);
+
+        // Logical clear drops remaining 1000 frames; subsequent push is read cleanly.
+        ring.clear();
+        assert_eq!(ring.buffered_frames(), 0);
+        let fresh = vec![0.25f32; 400];
+        assert_eq!(ring.push_stereo(&fresh), 400);
+        let mut out2 = vec![0.0f32; 600];
+        ring.pull_interleaved(&mut out2, 2);
+        assert!((out2[0] - 0.25).abs() < 1e-6);
+        assert!((out2[399] - 0.25).abs() < 1e-6);
+        assert_eq!(out2[400], 0.0);
+        assert_eq!(ring.underrun_count(), 1);
+    }
+}

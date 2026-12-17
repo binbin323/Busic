@@ -90,11 +90,11 @@ impl PlatformBridge for DesktopPlatform {
         None
     }
 
-    fn load_breeze_model_bytes(&self) -> Result<Vec<u8>, String> {
+    fn load_asset_bytes(&self, rel_path: &str) -> Result<Vec<u8>, String> {
         let candidates = [
-            PathBuf::from("app/src/main/assets/sing/mss-model.onnx"),
-            PathBuf::from("assets/sing/mss-model.onnx"),
-            self.files_dir.join("sing/mss-model.onnx"),
+            PathBuf::from("app/src/main/assets").join(rel_path),
+            PathBuf::from("assets").join(rel_path),
+            self.files_dir.join(rel_path),
         ];
         for path in candidates {
             if path.is_file() {
@@ -102,7 +102,7 @@ impl PlatformBridge for DesktopPlatform {
                     .map_err(|e| format!("Failed reading {}: {e}", path.display()));
             }
         }
-        Err("Breeze ONNX model file not found on desktop".to_string())
+        Err(format!("Asset file {rel_path} not found on desktop"))
     }
 
     fn save_qr_to_gallery(&self, png_bytes: &[u8], prefix: &str) -> Option<String> {
