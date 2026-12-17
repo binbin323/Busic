@@ -1,5 +1,6 @@
 package cn.bin.busic
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -93,6 +94,7 @@ class BusicMediaService : Service() {
                     runCatching { nativeOnMediaSeek(pos) }
                 }
             })
+            setSessionActivity(createOpenNowPlayingPendingIntent())
             isActive = true
         }
     }
@@ -400,22 +402,43 @@ class BusicMediaService : Service() {
         session.setPlaybackState(playbackState)
     }
 
+    private fun createOpenNowPlayingPendingIntent(): PendingIntent {
+        val intent = Intent(this, BusicActivity::class.java)
+            .setAction(BusicActivity.ACTION_OPEN_NOW_PLAYING)
+            .putExtra(BusicActivity.EXTRA_OPEN_NOW_PLAYING, true)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        // Some Quick Settings players (including HyperOS) send the session/content PendingIntent
+        // without granting background activity launch privileges on Android 15+.
+        @Suppress("DEPRECATION")
+        val launchOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            ActivityOptions.makeBasic()
+                .setPendingIntentCreatorBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                .toBundle()
+        } else {
+            null
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            launchOptions
+        )
+    }
+
     private fun buildNotification(
         title: String,
         artist: String,
         isPlaying: Boolean,
         artwork: Bitmap?
     ): Notification {
-        val contentIntent = Intent(this, BusicActivity::class.java).apply {
-            putExtra(BusicActivity.EXTRA_OPEN_NOW_PLAYING, true)
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val openPi = PendingIntent.getActivity(
-            this,
-            0,
-            contentIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val openPi = createOpenNowPlayingPendingIntent()
 
         val prevAction = Notification.Action.Builder(
             android.R.drawable.ic_media_previous,

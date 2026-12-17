@@ -184,7 +184,9 @@ class BusicActivity : GameActivity() {
             }
         )
 
-        handleLaunchIntent(intent)
+        if (savedInstanceState == null) {
+            handleLaunchIntent(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -194,7 +196,7 @@ class BusicActivity : GameActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
+        if (intent != null && shouldOpenNowPlaying(intent, packageName)) {
             runCatching { nativeOnOpenNowPlaying() }
         }
     }
@@ -697,8 +699,30 @@ class BusicActivity : GameActivity() {
     }
 
     companion object {
+        internal const val ACTION_OPEN_NOW_PLAYING = "cn.bin.busic.action.OPEN_NOW_PLAYING"
         const val EXTRA_OPEN_NOW_PLAYING = "cn.bin.busic.EXTRA_OPEN_NOW_PLAYING"
         private const val REQ_CODE_BASE = 4100
+
+        internal fun shouldOpenNowPlaying(intent: Intent, expectedPackage: String): Boolean {
+            if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+                return false
+            }
+            return intent.action == ACTION_OPEN_NOW_PLAYING ||
+                intent.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) ||
+                isQuickSettingsLaunch(intent, expectedPackage)
+        }
+
+        internal fun isQuickSettingsLaunch(intent: Intent, expectedPackage: String): Boolean {
+            // HyperOS opens the package directly from Control Center with NEW_TASK and CLEAR_TOP
+            // (and without RESET_TASK_IF_NEEDED, unlike normal home-screen launcher icons).
+            val quickSettingsFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val taskFlags =
+                intent.flags and (quickSettingsFlags or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            return intent.action == Intent.ACTION_MAIN &&
+                intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+                intent.`package` == expectedPackage &&
+                taskFlags == quickSettingsFlags
+        }
 
         init {
             System.loadLibrary("busic")

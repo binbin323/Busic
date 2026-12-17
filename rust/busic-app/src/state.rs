@@ -337,6 +337,8 @@ impl Default for QqLoginUiState {
     }
 }
 
+const OPEN_NOW_PLAYING_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone)]
 pub struct ActiveTransition {
     pub info: TransitionInfo,
@@ -405,6 +407,9 @@ pub struct BusicState {
     pub card_reveal: Option<CardRevealFade>,
     pub settings_gear_angle: f32,
     pub show_now_playing: bool,
+    /// Retains a media-control / Quick Settings launch request across cold start until the
+    /// audio engine restores `playback.current_track` (or the timeout elapses).
+    pub pending_open_now_playing_until: Option<Instant>,
     pub show_now_playing_menu: bool,
     pub now_playing_page: NowPlayingPage,
     pub show_queue_sheet: bool,
@@ -639,6 +644,7 @@ impl BusicState {
             card_reveal: None,
             settings_gear_angle: 0.0,
             show_now_playing: false,
+            pending_open_now_playing_until: None,
             show_now_playing_menu: false,
             now_playing_page: NowPlayingPage::Cover,
             show_queue_sheet: false,
@@ -1123,6 +1129,7 @@ impl BusicState {
         }
         if self.show_now_playing {
             self.show_now_playing = false;
+            self.pending_open_now_playing_until = None;
             self.show_now_playing_menu = false;
             self.clear_lyrics_selection();
             return true;
@@ -2225,9 +2232,9 @@ impl BusicState {
                     }
                 }
                 PlatformEvent::OpenNowPlayingIntent => {
-                    if self.playback.current_track.is_some() {
-                        self.show_now_playing = true;
-                    }
+                    self.pending_open_now_playing_until =
+                        Some(Instant::now() + OPEN_NOW_PLAYING_TIMEOUT);
+                    ctx.request_repaint();
                 }
                 PlatformEvent::AppResumed => {
                     self.dark_mode = match self.settings.theme_mode {
@@ -2244,6 +2251,7 @@ impl BusicState {
                         if matches!(self.current_route(), Route::Root)
                             && self.bottom_tab == BusicBottomTab::Home
                             && !self.show_now_playing
+                            && self.pending_open_now_playing_until.is_none()
                         {
                             self.home_entrance_epoch = self.home_entrance_epoch.wrapping_add(1);
                         }
@@ -2259,9 +2267,11 @@ impl BusicState {
                 }
                 PlatformEvent::AppStopped => {
                     self.app_was_stopped = true;
+                    self.pending_open_now_playing_until = None;
                     self.flush_persistence();
                 }
                 PlatformEvent::BackPressed => {
+                    self.pending_open_now_playing_until = None;
                     if !self.go_back() {
                         self.platform.move_task_to_back();
                     }
@@ -2447,6 +2457,10 @@ impl BusicState {
             }
         }
 
+        if self.fulfill_pending_open_now_playing(Instant::now()) {
+            woke_state = true;
+        }
+
         if let Some(tr) = &self.active_transition {
             if self.playback.is_playing && Instant::now() >= tr.until + Duration::from_millis(400) {
                 self.active_transition = None;
@@ -2559,6 +2573,35 @@ impl BusicState {
         }
     }
 
+    /// Consumes a queued media-control launch request once onboarding is complete and a current
+    /// track is available (clearing it automatically after the timeout if no track loads).
+    fn fulfill_pending_open_now_playing(&mut self, now: Instant) -> bool {
+        let Some(deadline) = self.pending_open_now_playing_until else {
+            return false;
+        };
+        if now >= deadline {
+            self.pending_open_now_playing_until = None;
+            return false;
+        }
+        if !self.has_completed_onboarding {
+            return false;
+        }
+        let Some(track) = self.playback.current_track.clone() else {
+            return false;
+        };
+        self.pending_open_now_playing_until = None;
+        self.show_now_playing = true;
+        self.show_now_playing_menu = false;
+        self.show_queue_sheet = false;
+        self.show_sleep_timer_sheet = false;
+        self.show_stem_mixer_sheet = false;
+        self.show_lyrics_settings_sheet = false;
+        self.show_lyrics_search_sheet = false;
+        self.splash_until = self.splash_until.min(now);
+        self.ensure_lyrics_for_track(&track, false);
+        true
+    }
+
     pub fn has_pending_async_work(&self) -> bool {
         self.local_scanning
             || self.netease_loading
@@ -2566,6 +2609,7 @@ impl BusicState {
             || self.online_search_loading
             || self.lyrics_loading
             || self.lyrics_search_loading
+            || self.pending_open_now_playing_until.is_some()
             || !self.netease_playlist_loading.is_empty()
             || !self.netease_album_loading.is_empty()
             || !self.qq_playlist_loading.is_empty()
@@ -3013,5 +3057,63 @@ mod tests {
         assert_eq!(resolved[1].id, "ncm_3472184904");
         assert_eq!(resolved[0].source, TrackSource::QqMusic);
         assert_eq!(resolved[1].source, TrackSource::Netease);
+    }
+
+    #[test]
+    fn pending_open_now_playing_waits_for_track_and_expires_after_timeout() {
+        let mut state = BusicState::new(crate::platform::desktop::DesktopPlatform::new());
+        state.has_completed_onboarding = true;
+        state.playback.current_track = None;
+        state.current_lyrics_track_id = Some("local_1".to_string());
+        state.lyrics_loading = true;
+        let t0 = Instant::now();
+        state.pending_open_now_playing_until = Some(t0 + OPEN_NOW_PLAYING_TIMEOUT);
+
+        // Cold start before current_track is restored: keep waiting.
+        assert!(!state.fulfill_pending_open_now_playing(t0 + Duration::from_millis(50)));
+        assert!(!state.show_now_playing);
+        assert!(state.pending_open_now_playing_until.is_some());
+
+        // Track arrives while onboarding is incomplete: keep waiting.
+        state.has_completed_onboarding = false;
+        state.playback.current_track = Some(AudioTrack {
+            id: "local_1".to_string(),
+            title: "Song".to_string(),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            uri: "file:///nonexistent_song.mp3".to_string(),
+            album_art_uri: None,
+            duration_ms: 120_000,
+            folder_name: String::new(),
+            folder_path: String::new(),
+            format_badge: "MP3".to_string(),
+            is_lossless: false,
+            is_hi_res: false,
+            source: TrackSource::Local,
+            source_id: None,
+            netease_song_id: None,
+            date_added_sec: 0,
+            file_path: None,
+        });
+        assert!(!state.fulfill_pending_open_now_playing(t0 + Duration::from_millis(80)));
+        assert!(!state.show_now_playing);
+
+        // Onboarding done + track available: opens Now Playing, dismisses modal sheet, consumes request.
+        state.has_completed_onboarding = true;
+        state.show_queue_sheet = true;
+        let fulfill_t = t0 + Duration::from_millis(120);
+        assert!(state.fulfill_pending_open_now_playing(fulfill_t));
+        assert!(state.show_now_playing);
+        assert!(!state.show_queue_sheet);
+        assert!(state.splash_until <= fulfill_t);
+        assert!(state.pending_open_now_playing_until.is_none());
+
+        // Expired request with no track is dropped cleanly.
+        state.show_now_playing = false;
+        state.playback.current_track = None;
+        state.pending_open_now_playing_until = Some(t0 + OPEN_NOW_PLAYING_TIMEOUT);
+        assert!(!state.fulfill_pending_open_now_playing(t0 + OPEN_NOW_PLAYING_TIMEOUT));
+        assert!(!state.show_now_playing);
+        assert!(state.pending_open_now_playing_until.is_none());
     }
 }
