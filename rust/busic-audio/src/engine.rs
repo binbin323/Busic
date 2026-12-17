@@ -886,20 +886,8 @@ impl AudioWorker {
                 self.advance_track(false);
             }
             EngineCommand::SkipPrevious => {
-                if self.current_position_ms() > 3000
-                    && (self.decoder.is_some() || self.current_has_prefetched())
-                {
-                    self.handle_command(EngineCommand::SeekTo(0));
+                let Some(prev) = select_previous_index(self.queue.len(), self.current_index) else {
                     return;
-                }
-                if self.queue.is_empty() {
-                    return;
-                }
-                let cur = self.current_index.unwrap_or(0);
-                let prev = if cur == 0 {
-                    self.queue.len() - 1
-                } else {
-                    cur - 1
                 };
                 self.current_index = Some(prev);
                 self.open_current_track(0, true, false);
@@ -2264,5 +2252,116 @@ fn guess_badge_from_track(track: &AudioTrack) -> String {
         "HQ".to_string()
     } else {
         "AUDIO".to_string()
+    }
+}
+
+fn select_previous_index(queue_len: usize, current_index: Option<usize>) -> Option<usize> {
+    if queue_len == 0 {
+        return None;
+    }
+    let cur = current_index.unwrap_or(0).min(queue_len - 1);
+    Some(if cur == 0 { queue_len - 1 } else { cur - 1 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy_track(id: &str) -> AudioTrack {
+        AudioTrack {
+            id: id.to_string(),
+            title: format!("Track {id}"),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            uri: format!("file:///nonexistent_busic_test_{id}.mp3"),
+            album_art_uri: None,
+            duration_ms: 180_000,
+            folder_name: String::new(),
+            folder_path: String::new(),
+            format_badge: "MP3".to_string(),
+            is_lossless: false,
+            is_hi_res: false,
+            source: TrackSource::Local,
+            source_id: None,
+            netease_song_id: None,
+            date_added_sec: 0,
+            file_path: None,
+        }
+    }
+
+    #[test]
+    fn select_previous_index_handles_empty_middle_wrap_and_out_of_bounds() {
+        assert_eq!(select_previous_index(0, None), None);
+        assert_eq!(select_previous_index(0, Some(0)), None);
+        assert_eq!(select_previous_index(1, Some(0)), Some(0));
+        assert_eq!(select_previous_index(3, Some(2)), Some(1));
+        assert_eq!(select_previous_index(3, Some(0)), Some(2));
+        assert_eq!(select_previous_index(3, None), Some(2));
+        assert_eq!(select_previous_index(3, Some(99)), Some(1));
+    }
+
+    #[test]
+    fn skip_previous_always_switches_to_previous_track_past_three_seconds() {
+        let (_cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        let mut worker = AudioWorker::new(
+            cmd_rx,
+            evt_tx,
+            Arc::new(RwLock::new(PlaybackSnapshot::default())),
+            Arc::new(AtomicI64::new(0)),
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(RwLock::new(None)),
+            None,
+            None,
+            AutoMixModelLoaders::default(),
+            NeteaseQuality::Standard,
+        );
+
+        // Empty queue is a safe no-op.
+        worker.handle_command(EngineCommand::SkipPrevious);
+        assert_eq!(worker.current_index, None);
+        assert!(evt_rx.try_recv().is_err());
+
+        worker.queue = vec![dummy_track("t0"), dummy_track("t1"), dummy_track("t2")];
+        worker.current_index = Some(1);
+        worker.duration_ms = 180_000;
+        worker.position_base_ms = 60_000;
+        worker.current_prefetched = vec![0.0; 16];
+        worker.play_mode = PlayMode::Single;
+        worker.is_playing = false;
+        worker.transition_active = true;
+
+        worker.handle_command(EngineCommand::SkipPrevious);
+        assert_eq!(worker.current_index, Some(0));
+        assert_eq!(worker.position_base_ms, 0);
+        assert!(!worker.transition_active);
+        let switched_ids: Vec<String> = evt_rx
+            .try_iter()
+            .filter_map(|e| match e {
+                EngineEvent::TrackChanged {
+                    track,
+                    auto_transition: false,
+                } => Some(track.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(switched_ids, vec!["t0".to_string()]);
+
+        // From index 0 past 3s, wraps straight to the last track instead of restarting track 0.
+        worker.position_base_ms = 45_000;
+        worker.current_prefetched = vec![0.0; 16];
+        worker.handle_command(EngineCommand::SkipPrevious);
+        assert_eq!(worker.current_index, Some(2));
+        let wrapped_ids: Vec<String> = evt_rx
+            .try_iter()
+            .filter_map(|e| match e {
+                EngineEvent::TrackChanged {
+                    track,
+                    auto_transition: false,
+                } => Some(track.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(wrapped_ids, vec!["t2".to_string()]);
     }
 }
