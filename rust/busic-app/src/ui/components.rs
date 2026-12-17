@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use busic_core::model::{ArtworkPalette, AudioTrack, BusicBottomTab, format_duration_ms};
 use egui::text::{CCursor, CCursorRange};
 use egui::{
@@ -28,14 +30,17 @@ pub fn paint_bold_text(
     color: Color32,
 ) {
     let font = font_bold(size);
-    let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+    let galley = painter.layout_no_wrap(text.to_string(), font, Color32::WHITE);
     let sz = galley.size();
     let origin = align_origin(pos, sz, align);
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = painter.layout_no_wrap(text.to_string(), font, color.gamma_multiply(0.88));
-        painter.galley(origin + vec2(0.48, 0.0), g2, color);
+        painter.galley_with_override_text_color(
+            origin + vec2(0.48, 0.0),
+            Arc::clone(&galley),
+            color.gamma_multiply(0.88),
+        );
     }
-    painter.galley(origin, galley, color);
+    painter.galley_with_override_text_color(origin, galley, color);
 }
 
 /// Paints crisp medium-weight text (for buttons, chips, and subtitles with prominence).
@@ -48,14 +53,17 @@ pub fn paint_medium_text(
     color: Color32,
 ) {
     let font = font_medium(size);
-    let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+    let galley = painter.layout_no_wrap(text.to_string(), font, Color32::WHITE);
     let sz = galley.size();
     let origin = align_origin(pos, sz, align);
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = painter.layout_no_wrap(text.to_string(), font, color.gamma_multiply(0.55));
-        painter.galley(origin + vec2(0.32, 0.0), g2, color);
+        painter.galley_with_override_text_color(
+            origin + vec2(0.32, 0.0),
+            Arc::clone(&galley),
+            color.gamma_multiply(0.55),
+        );
     }
-    painter.galley(origin, galley, color);
+    painter.galley_with_override_text_color(origin, galley, color);
 }
 
 /// Layout-friendly bold label widget with true CJK optical bold weight.
@@ -64,15 +72,17 @@ pub fn bold_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Respons
     let max_w = ui.available_width().max(80.0);
     let galley = ui
         .painter()
-        .layout(text.to_string(), font.clone(), color, max_w);
+        .layout(text.to_string(), font, Color32::WHITE, max_w);
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = ui
-            .painter()
-            .layout(text.to_string(), font, color.gamma_multiply(0.88), max_w);
-        ui.painter().galley(rect.min + vec2(0.48, 0.0), g2, color);
+        ui.painter().galley_with_override_text_color(
+            rect.min + vec2(0.48, 0.0),
+            Arc::clone(&galley),
+            color.gamma_multiply(0.88),
+        );
     }
-    ui.painter().galley(rect.min, galley, color);
+    ui.painter()
+        .galley_with_override_text_color(rect.min, galley, color);
     resp
 }
 
@@ -82,15 +92,17 @@ pub fn medium_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> Respo
     let max_w = ui.available_width().max(80.0);
     let galley = ui
         .painter()
-        .layout(text.to_string(), font.clone(), color, max_w);
+        .layout(text.to_string(), font, Color32::WHITE, max_w);
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
     if !has_native_bold_cjk() && !text.is_ascii() {
-        let g2 = ui
-            .painter()
-            .layout(text.to_string(), font, color.gamma_multiply(0.55), max_w);
-        ui.painter().galley(rect.min + vec2(0.32, 0.0), g2, color);
+        ui.painter().galley_with_override_text_color(
+            rect.min + vec2(0.32, 0.0),
+            Arc::clone(&galley),
+            color.gamma_multiply(0.55),
+        );
     }
-    ui.painter().galley(rect.min, galley, color);
+    ui.painter()
+        .galley_with_override_text_color(rect.min, galley, color);
     resp
 }
 

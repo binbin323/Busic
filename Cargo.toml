@@ -33,6 +33,24 @@ opt-level = 2
 [profile.dev.package.symphonia-codec-alac]
 opt-level = 2
 
+[profile.dev.package.epaint]
+opt-level = 2
+
+[profile.dev.package.harfrust]
+opt-level = 2
+
+[profile.dev.package.skrifa]
+opt-level = 2
+
+[profile.dev.package.read-fonts]
+opt-level = 2
+
+[profile.dev.package.vello_cpu]
+opt-level = 2
+
+[profile.dev.package.vello_common]
+opt-level = 2
+
 [profile.release]
 opt-level = "s"
 lto = "thin"

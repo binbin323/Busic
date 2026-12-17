@@ -12,7 +12,9 @@ use crate::ui::components::{
     resolve_mini_player_anchor, truncate_to_width,
 };
 use crate::ui::icons::{Icon, paint_icon};
-use crate::ui::lyrics_stage::{lyrics_progress_bar_rect_id, show_lyrics_stage};
+use crate::ui::lyrics_stage::{
+    lyrics_progress_bar_rect_id, prewarm_lyrics_layout_cache, show_lyrics_stage,
+};
 use crate::ui::motion::{
     SpringSpec, advance_phase, animate_spring, animate_spring_from, lerp_rect, peek_phase,
     set_spring_state, smoothstep,
@@ -548,8 +550,9 @@ pub fn show_now_playing_overlay(
     )
     .clamp(0.0, 1.0);
     let page_morphing = page_t > 0.015 && page_t < 0.985;
-    let cover_alpha = smoothstep(0.56, 0.0, page_t);
-    let lyrics_alpha = smoothstep(0.28, 0.92, page_t);
+    // Disjoint cross-fade avoids overlapping Cover & Lyrics text/tessellation at peak morph speed
+    let cover_alpha = smoothstep(0.40, 0.0, page_t);
+    let lyrics_alpha = smoothstep(0.40, 0.92, page_t);
 
     // Disjoint cross-fade ramps prevent any simultaneous ghosting of Mini-Player & Now Playing text
     let np_ui_alpha = if settled {
@@ -571,6 +574,15 @@ pub fn show_now_playing_overlay(
     );
     let avail_w = content_rect.width().max(200.0);
     let avail_h = content_rect.height().max(360.0);
+
+    // Incrementally warm the lyrics window while settled on Cover so switching to Lyrics is instant
+    if settled
+        && !page_morphing
+        && state.now_playing_page == NowPlayingPage::Cover
+        && page_t <= 0.015
+    {
+        prewarm_lyrics_layout_cache(ctx, state, avail_w);
+    }
 
     // Exact shared geometry anchors for Hero Cover <-> Lyrics Header Mini-Cover
     let top_row_y = content_rect.top() + 14.0;
@@ -852,6 +864,7 @@ pub fn show_now_playing_overlay(
                         {
                             state.now_playing_page = page;
                             state.show_now_playing_menu = false;
+                            ctx.request_repaint();
                         }
                     }
 
@@ -945,6 +958,7 @@ pub fn show_now_playing_overlay(
                         state.now_playing_page = NowPlayingPage::Cover;
                         state.show_now_playing_menu = false;
                         state.clear_lyrics_selection();
+                        ctx.request_repaint();
                     }
 
                     // Track title & artist right beside shared mini cover
@@ -962,11 +976,12 @@ pub fn show_now_playing_overlay(
                     );
                     let artist_s =
                         truncate_to_width(ui.painter(), &track.artist, font_regular(12.4), tw);
-                    ui.painter().text(
-                        pos2(tx, row_cy + 9.0),
-                        Align2::LEFT_CENTER,
-                        artist_s,
-                        font_regular(12.4),
+                    let artist_g =
+                        ui.painter()
+                            .layout_no_wrap(artist_s, font_regular(12.4), Color32::WHITE);
+                    ui.painter().galley_with_override_text_color(
+                        pos2(tx, row_cy + 9.0 - artist_g.size().y * 0.5),
+                        artist_g,
                         sc.ink.gamma_multiply(0.70 * lyrics_alpha),
                     );
 
@@ -1189,6 +1204,7 @@ pub fn show_now_playing_overlay(
                         if art_resp.clicked() {
                             state.now_playing_page = NowPlayingPage::Lyrics;
                             state.show_now_playing_menu = false;
+                            ctx.request_repaint();
                         }
                     }
 
@@ -1564,7 +1580,7 @@ fn paint_cover_bottom_deck(
     let title_shown = truncate_to_width(ui.painter(), &track.title, font_bold(24.0), title_max_w);
     let title_g = ui
         .painter()
-        .layout_no_wrap(title_shown.clone(), font_bold(24.0), sc.ink);
+        .layout_no_wrap(title_shown.clone(), font_bold(24.0), Color32::WHITE);
     paint_bold_text(
         ui.painter(),
         pos2(deck_rect.left(), y + 16.0),
@@ -1738,6 +1754,7 @@ fn paint_cover_bottom_deck(
         if lresp.clicked() {
             state.now_playing_page = NowPlayingPage::Lyrics;
             state.show_now_playing_menu = false;
+            ctx.request_repaint();
         }
         y += 30.0;
     }
@@ -2241,6 +2258,7 @@ fn paint_now_playing_more_menu(
                             state.clear_lyrics_selection();
                             NowPlayingPage::Cover
                         };
+                        ctx.request_repaint();
                     }
                     2 => state.show_sleep_timer_sheet = true,
                     3 => state.add_to_playlist_target = Some(track.clone()),
